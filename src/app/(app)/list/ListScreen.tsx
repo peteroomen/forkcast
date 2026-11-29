@@ -21,12 +21,10 @@ export function ListScreen({ data }: { data: ListPageData }) {
 
   // Live updates from other phones. A changed item (a tick, "got it") carries
   // its new row, so it is applied in place; added or removed items refetch the
-  // page (debounced). When the channel (re)connects, anything older than a few
-  // seconds is refetched too, since changes made while we weren't listening,
-  // or while this screen sat in the router cache, never arrive as events.
+  // page (debounced). When the channel (re)connects, the items are re-read
+  // straight from the database, since changes made while we weren't listening
+  // (or while this screen sat in the router cache) never arrive as events.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loadedAt = useRef(data.loadedAt);
-  loadedAt.current = data.loadedAt;
   const listsRef = useRef(lists);
   listsRef.current = lists;
   useEffect(() => {
@@ -49,8 +47,19 @@ export function ListScreen({ data }: { data: ListPageData }) {
       const channel = supabase
         .channel(`shopping-${data.householdId}`)
         .on("postgres_changes", { event: "*", schema: "forkcast", table: "shopping_items", filter: `household_id=eq.${data.householdId}` }, onChange)
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED" && Date.now() - loadedAt.current > 5000) refresh();
+        .subscribe(async (status) => {
+          if (status !== "SUBSCRIBED") return;
+          const ids = listsRef.current.map((l) => l.id);
+          const [open, items] = await Promise.all([
+            supabase.from("shopping_lists").select("id").eq("household_id", data.householdId).eq("status", "open"),
+            supabase.from("shopping_items").select("*").in("list_id", ids),
+          ]);
+          if (stopped || open.error || items.error) return;
+          // A list was built or finished meanwhile: that needs the whole page.
+          const openIds = new Set(open.data.map((l) => l.id as string));
+          if (openIds.size !== ids.length || ids.some((id) => !openIds.has(id))) return refresh();
+          const fresh = (items.data as ShopItem[]).sort((a, b) => a.sort_order - b.sort_order);
+          setLists((ls) => ls.map((l) => ({ ...l, items: fresh.filter((i) => i.list_id === l.id) })));
         });
       unsubscribe = () => void supabase.removeChannel(channel);
     });

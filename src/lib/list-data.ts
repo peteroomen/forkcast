@@ -42,8 +42,6 @@ export interface PantryItem {
 
 export interface ListPageData {
   today: string;
-  /** When the server read this (ms), so a screen shown from cache knows its age. */
-  loadedAt: number;
   householdId: string;
   plans: { id: string; start_date: string; length_days: number; planned: number; missing: { meal_id: string; name: string }[] }[];
   lists: ShopList[];
@@ -85,7 +83,6 @@ export async function getListPage(): Promise<ListPageData> {
 
   return {
     today,
-    loadedAt: Date.now(),
     householdId: hid,
     plans,
     lists,
