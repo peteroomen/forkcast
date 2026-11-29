@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Archive, ArrowLeft, BookOpen, Brain, ClipboardPaste, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
 import type { Member } from "@/lib/types";
@@ -27,7 +26,6 @@ export function MealForm({
   members: Member[];
   startWithImport?: boolean;
 }) {
-  const router = useRouter();
   const [m, setM] = useState(() => ({
     ...initial,
     notes: initial.notes ?? "",
@@ -96,9 +94,9 @@ export function MealForm({
       variations: variations.map((v) => ({ id: v.id, name: v.name, notes: v.notes, method: v.method, ingredients: clean(v.ingredients) })),
     };
     startSave(async () => {
+      // On success the action redirects to the meal page (in the same response).
       const res = await saveMeal(payload);
-      if (!res.ok) setError(res.error);
-      else router.push(`/library/${res.id}`);
+      if (res && !res.ok) setError(res.error);
     });
   }
 

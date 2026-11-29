@@ -58,7 +58,8 @@ const MealInput = z.object({
 
 export type MealInputT = z.input<typeof MealInput>;
 
-export type SaveResult = { ok: false; error: string } | { ok: true; id: string };
+/** Only failures come back: on success saveMeal redirects to the meal. */
+export type SaveResult = { ok: false; error: string };
 
 /**
  * Rows for meal_ingredients. With the household dictionary, each one is linked
@@ -111,44 +112,60 @@ export async function saveMeal(input: MealInputT): Promise<SaveResult> {
     mealId = data.id as string;
   }
 
+  const meal_id = mealId;
+
   // Cooks: replace.
-  await supabase.from("meal_cooks").delete().eq("meal_id", mealId);
-  if (cook_ids.length) {
+  const saveCooks = async (): Promise<string | null> => {
+    await supabase.from("meal_cooks").delete().eq("meal_id", meal_id);
+    if (!cook_ids.length) return null;
     const { error } = await supabase
       .from("meal_cooks")
-      .insert(cook_ids.map((member_id) => ({ household_id, meal_id: mealId, member_id })));
-    if (error) return { ok: false, error: error.message };
-  }
+      .insert(cook_ids.map((member_id) => ({ household_id, meal_id, member_id })));
+    return error?.message ?? null;
+  };
 
   // Variations: upsert kept ones, archive removed ones (keeps their log history).
-  const { data: existing } = await supabase.from("meal_variations").select("id").eq("meal_id", mealId);
-  const keepIds = new Set(variations.map((v) => v.id).filter(Boolean));
-  const removed = (existing ?? []).map((v) => v.id as string).filter((vid) => !keepIds.has(vid));
-  if (removed.length) {
-    await supabase.from("meal_variations").update({ archived: true }).in("id", removed);
-  }
-
-  const variationIds: string[] = [];
-  for (const [idx, v] of variations.entries()) {
-    const row = { name: v.name, notes: v.notes, method: v.method, sort_order: idx, archived: false };
-    if (v.id) {
-      const { error } = await supabase.from("meal_variations").update(row).eq("id", v.id);
-      if (error) return { ok: false, error: error.message };
-      variationIds.push(v.id);
-    } else {
-      const { data, error } = await supabase
-        .from("meal_variations")
-        .insert({ ...row, household_id, meal_id: mealId })
-        .select("id")
-        .single();
-      if (error) return { ok: false, error: error.message.includes("duplicate") ? `Two variations called “${v.name}”` : error.message };
-      variationIds.push(data.id as string);
+  // One at a time, in order, so renames can't trip over each other.
+  const saveVariations = async (): Promise<{ error: string } | { ids: string[] }> => {
+    const { data: existing } = await supabase.from("meal_variations").select("id").eq("meal_id", meal_id);
+    const keepIds = new Set(variations.map((v) => v.id).filter(Boolean));
+    const removed = (existing ?? []).map((v) => v.id as string).filter((vid) => !keepIds.has(vid));
+    if (removed.length) {
+      await supabase.from("meal_variations").update({ archived: true }).in("id", removed);
     }
-  }
+    const ids: string[] = [];
+    for (const [idx, v] of variations.entries()) {
+      const row = { name: v.name, notes: v.notes, method: v.method, sort_order: idx, archived: false };
+      if (v.id) {
+        const { error } = await supabase.from("meal_variations").update(row).eq("id", v.id);
+        if (error) return { error: error.message };
+        ids.push(v.id);
+      } else {
+        const { data, error } = await supabase
+          .from("meal_variations")
+          .insert({ ...row, household_id, meal_id })
+          .select("id")
+          .single();
+        if (error) return { error: error.message.includes("duplicate") ? `Two variations called “${v.name}”` : error.message };
+        ids.push(data.id as string);
+      }
+    }
+    return { ids };
+  };
+
+  // These don't depend on each other, so run them side by side.
+  const [cooksError, vars, dictionary] = await Promise.all([
+    saveCooks(),
+    saveVariations(),
+    getDictionary(supabase, household_id),
+  ]);
+  if (cooksError) return { ok: false, error: cooksError };
+  if ("error" in vars) return { ok: false, error: vars.error };
+  const variationIds = vars.ids;
 
   // Ingredients: replace wholesale, linked to the dictionary.
-  const index = buildIndex(await getDictionary(supabase, household_id));
-  await supabase.from("meal_ingredients").delete().eq("meal_id", mealId);
+  const index = buildIndex(dictionary);
+  await supabase.from("meal_ingredients").delete().eq("meal_id", meal_id);
   const rows = [
     ...ingredientRows(ingredients, { household_id, meal_id: mealId, variation_id: null }, index),
     ...variations.flatMap((v, idx) =>
@@ -165,7 +182,9 @@ export async function saveMeal(input: MealInputT): Promise<SaveResult> {
 
   revalidatePath("/library");
   revalidatePath(`/library/${mealId}`);
-  return { ok: true, id: mealId };
+  // Redirecting from here sends the meal page back with this response, rather
+  // than the browser asking for it in a second round trip.
+  redirect(`/library/${mealId}`);
 }
 
 type Db = Awaited<ReturnType<typeof requireHousehold>>["supabase"];
