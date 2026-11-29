@@ -135,7 +135,9 @@ export function LibraryView({ meals, members }: { meals: LibraryMeal[]; members:
         <ul className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
           {rows.map(({ meal, due }) => (
             <li key={meal.id} className="min-w-0">
-              <Link href={`/library/${meal.id}`} className="card flex items-start gap-3 p-3.5 transition hover:border-brand/40">
+              {/* Full prefetch: about the same size as the default (layout-only)
+                  one, and the meal then opens without waiting. */}
+              <Link href={`/library/${meal.id}`} prefetch className="card flex items-start gap-3 p-3.5 transition hover:border-brand/40">
                 <span
                   className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl ${meal.kind === "recipe" ? "bg-accent-soft text-accent" : "bg-brand-soft text-brand"}`}
                   title={meal.kind === "recipe" ? "From a recipe" : "From my head"}
