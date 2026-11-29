@@ -9,7 +9,8 @@ import type { ListPageData, ShopItem, ShopList } from "@/lib/list-data";
 import { SECTIONS } from "@/lib/sections";
 import { addDays, dayLabel } from "@/lib/notifications";
 import { fillFromLinks } from "../library/actions";
-import { addItem, alwaysHave, answerCheck, buildShopping, ensureAdhocList, finishList, removeItem, setChecked } from "./actions";
+import { addItem, alwaysHave, answerCheck, buildShopping, ensureAdhocList, finishList, haveSome, removeItem, setChecked } from "./actions";
+import { formatAmount, remainingLabel } from "@/lib/shopping";
 
 const SECTION_LABEL = Object.fromEntries(SECTIONS.map((s) => [s.id, s.label]));
 const SECTION_ORDER = new Map<string, number>(SECTIONS.map((s, i) => [s.id, i]));
@@ -84,6 +85,16 @@ export function ListScreen({ data }: { data: ListPageData }) {
       setFetchNote(parts.join(" "));
       router.refresh();
     });
+  }
+
+  const [someFor, setSomeFor] = useState<ShopItem | null>(null);
+
+  /** Record "we have some", optimistically. */
+  function saveSome(item: ShopItem, amount: number | null) {
+    const covered = amount !== null && item.need_amount !== null && amount >= Number(item.need_amount);
+    patchItem(item.id, { needs_check: false, have_amount: amount, have_some: amount === null, have: covered });
+    setSomeFor(null);
+    haveSome(item.id, amount);
   }
 
   /** Optimistic item change. */
@@ -163,7 +174,14 @@ export function ListScreen({ data }: { data: ListPageData }) {
         </div>
       )}
 
-      {checks.length > 0 && <PantryCheck items={checks} onAnswer={(id, have) => { patchItem(id, { needs_check: false, have }); answerCheck(id, have); }} />}
+      {checks.length > 0 && (
+        <PantryCheck
+          items={checks}
+          onAnswer={(id, have) => { patchItem(id, { needs_check: false, have }); answerCheck(id, have); }}
+          onSome={(i) => (i.need_amount !== null ? setSomeFor(i) : saveSome(i, null))}
+        />
+      )}
+      {someFor && <HaveSomeSheet item={someFor} onSave={(amount) => saveSome(someFor, amount)} onClose={() => setSomeFor(null)} />}
 
       {(planLists.length > 0 || adhoc || !plan) && (
         <div className="mt-4 flex gap-2 text-[14px]">
@@ -189,6 +207,7 @@ export function ListScreen({ data }: { data: ListPageData }) {
         onToggle={(i) => { patchItem(i.id, { checked: !i.checked }); setChecked(i.id, !i.checked); }}
         onRemove={(i) => { patchItem(i.id, null); removeItem(i.id); }}
         onAlways={(i) => { patchItem(i.id, null); alwaysHave(i.id); }}
+        onSome={(i) => (i.need_amount !== null ? setSomeFor(i) : saveSome(i, null))}
         onAdded={() => router.refresh()}
         onFinish={async (l) => { await finishList(l.id); router.refresh(); }}
       />
@@ -213,11 +232,11 @@ function Tab({ on, onClick, label, count }: { on: boolean; onClick: () => void; 
   );
 }
 
-function PantryCheck({ items, onAnswer }: { items: ShopItem[]; onAnswer: (id: string, have: boolean) => void }) {
+function PantryCheck({ items, onAnswer, onSome }: { items: ShopItem[]; onAnswer: (id: string, have: boolean) => void; onSome: (i: ShopItem) => void }) {
   return (
     <section className="card mt-4 p-4">
       <p className="text-[16px] font-semibold">Got these already?</p>
-      <p className="text-[13px] text-muted">Things you usually have. Tap what you need to buy.</p>
+      <p className="text-[13px] text-muted">Things you usually have. Got it, some, or need to buy?</p>
       <ul className="mt-3 divide-y divide-line">
         {items.map((i) => (
           <li key={i.id} className="flex items-center justify-between gap-3 py-2">
@@ -225,8 +244,9 @@ function PantryCheck({ items, onAnswer }: { items: ShopItem[]; onAnswer: (id: st
               <span className="block text-[15px] font-medium">{i.name}</span>
               {i.quantity && <span className="block text-[12px] text-muted">{i.quantity}</span>}
             </span>
-            <span className="flex shrink-0 gap-1.5">
+            <span className="flex shrink-0 gap-1">
               <button className="chip py-1.5 text-ink" onClick={() => onAnswer(i.id, true)}>Got it</button>
+              <button className="chip py-1.5 text-ink" onClick={() => onSome(i)}>Some</button>
               <button className="chip py-1.5 text-ink" onClick={() => onAnswer(i.id, false)}>Need it</button>
             </span>
           </li>
@@ -237,7 +257,7 @@ function PantryCheck({ items, onAnswer }: { items: ShopItem[]; onAnswer: (id: st
 }
 
 function ItemList({
-  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onAdded, onFinish,
+  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onAdded, onFinish,
 }: {
   list: ShopList | null;
   mealNames: Record<string, string>;
@@ -245,6 +265,7 @@ function ItemList({
   onToggle: (i: ShopItem) => void;
   onRemove: (i: ShopItem) => void;
   onAlways: (i: ShopItem) => void;
+  onSome: (i: ShopItem) => void;
   onAdded: () => void;
   onFinish: (l: ShopList) => void;
 }) {
@@ -283,7 +304,7 @@ function ItemList({
         <span className="min-w-0">
           <span className={`block text-[16px] ${i.checked ? "text-muted line-through" : "font-medium"}`}>
             {i.name}
-            {i.quantity && <span className="font-normal text-muted"> · {i.quantity}</span>}
+            {remainingLabel(i) && <span className="font-normal text-muted"> · {remainingLabel(i)}</span>}
             {i.note && <span className="font-normal text-muted"> ({i.note})</span>}
           </span>
           {!i.checked && i.meal_ids.length > 0 && (
@@ -298,6 +319,9 @@ function ItemList({
         <div className="absolute top-10 right-0 z-20 w-52 rounded-xl border border-line bg-surface p-1 text-[14px] shadow-lg">
           <button className="w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2" onClick={() => { setMenu(null); onAlways(i); }}>
             We always have this
+          </button>
+          <button className="w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2" onClick={() => { setMenu(null); onSome(i); }}>
+            We have some…
           </button>
           <button className="w-full rounded-lg px-3 py-2 text-left text-accent hover:bg-surface-2" onClick={() => { setMenu(null); onRemove(i); }}>
             Remove
@@ -345,5 +369,51 @@ function ItemList({
         </>
       )}
     </section>
+  );
+}
+
+const UNIT_LABEL: Record<string, string> = { g: "g", ml: "ml", count: "" };
+
+/** "How much do you have?" with quick fractions of what the plan needs. */
+function HaveSomeSheet({ item, onSave, onClose }: { item: ShopItem; onSave: (amount: number | null) => void; onClose: () => void }) {
+  const need = Number(item.need_amount);
+  const unit = item.need_unit ?? "count";
+  const [value, setValue] = useState(item.have_amount !== null ? String(item.have_amount) : "");
+  const amount = Number(value);
+  const valid = value.trim() !== "" && Number.isFinite(amount) && amount >= 0;
+  const unitLabel = UNIT_LABEL[unit] ?? unit;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+      <div className="w-full max-w-md rounded-t-3xl bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <p className="text-[13px] text-muted">The plan needs {formatAmount(need, unit)}</p>
+        <h2 className="font-display text-xl font-semibold">How much {item.name.toLowerCase()} do you have?</h2>
+        <div className="mt-4 flex items-center gap-2">
+          <input
+            className="input text-[18px]"
+            inputMode="decimal"
+            autoFocus
+            placeholder="0"
+            value={value}
+            onChange={(e) => setValue(e.target.value.replace(/[^\d.]/g, ""))}
+          />
+          {unitLabel && <span className="text-[16px] text-muted">{unitLabel}</span>}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {[0.25, 0.5, 0.75].map((f) => {
+            const v = unit === "count" || !["g", "ml"].includes(unit) ? Math.max(1, Math.round(need * f)) : Math.round((need * f) / 10) * 10;
+            return (
+              <button key={f} className="chip py-1.5" onClick={() => setValue(String(v))}>
+                {f === 0.25 ? "¼" : f === 0.5 ? "½" : "¾"} · {formatAmount(v, unit)}
+              </button>
+            );
+          })}
+        </div>
+        {valid && <p className="mt-3 text-[14px] text-brand">{amount >= need ? "That covers it: off the list." : `Buy ${formatAmount(need - amount, unit)} more.`}</p>}
+        <div className="mt-4 flex gap-2">
+          <button className="btn-ghost flex-1" onClick={() => onSave(null)}>Not sure how much</button>
+          <button className="btn-primary flex-1" disabled={!valid} onClick={() => onSave(amount)}>Save</button>
+        </div>
+      </div>
+    </div>
   );
 }

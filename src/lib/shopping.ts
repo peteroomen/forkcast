@@ -9,6 +9,9 @@
 import { formatQuantity, formatUnit, nzName, scaleQuantity } from "./ingredients";
 import { SECTIONS } from "./sections";
 import { addDays } from "./notifications";
+import { buildIndex, matchIngredient, normName, type DictEntry } from "./normalise";
+
+export { normName };
 
 export interface ShopSlot {
   id: string;
@@ -27,6 +30,8 @@ export interface ShopIngredient {
   unit: string | null;
   section: string;
   optional: boolean;
+  /** Linked dictionary entry, when known. Otherwise matched on the fly. */
+  ingredient_id?: string | null;
 }
 export interface PantryEntry { name: string; tier: "always" | "usually" | "regular"; section: string; regular_quantity: string | null }
 
@@ -41,6 +46,10 @@ export interface BuiltItem {
   meal_ids: string[];
   needs_check: boolean;
   note: string | null;
+  ingredient_id: string | null;
+  /** The amount needed in one unit (g, ml, or a count/tin/pack), when there is one. */
+  need_amount: number | null;
+  need_unit: string | null;
 }
 
 export interface BuiltLists {
@@ -55,16 +64,6 @@ export interface BuiltLists {
 
 /** Sections that don't keep for two weeks. */
 const PERISHABLE = new Set(["produce", "bakery", "deli"]);
-
-export function normName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => (w.length > 3 && w.endsWith("oes") ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
-    .join(" ");
-}
 
 /**
  * How a name reads on the list: NZ terms and spelling fixed, sentence case
@@ -88,20 +87,42 @@ export function pantryCovers(pantry: string, ingredient: string): boolean {
 }
 
 type Family = "mass" | "volume" | string;
-function toBase(q: number, unit: string | null): { family: Family; value: number } {
+const SIZE_WORDS = new Set(["large", "medium", "small"]);
+const SPOONS_ML: Record<string, number> = { cup: 250, tbsp: 15, tsp: 5 };
+const PACK_UNITS = new Set(["tin", "pkt", "jar", "bag", "sheet", "bunch", "head"]);
+
+function toBase(q: number, unit: string | null, buy: DictEntry["buy_as"] | null): { family: Family; value: number } {
   switch (unit) {
     case "g": return { family: "mass", value: q };
     case "kg": return { family: "mass", value: q * 1000 };
     case "ml": return { family: "volume", value: q };
     case "l": return { family: "volume", value: q * 1000 };
-    default: return { family: unit ?? "count", value: q };
+  }
+  if (unit && SIZE_WORDS.has(unit)) return { family: "count", value: q };
+  if (buy === "volume" && unit && SPOONS_ML[unit]) return { family: "volume", value: q * SPOONS_ML[unit] };
+  return { family: unit ?? "count", value: q };
+}
+
+/**
+ * Which amounts are worth showing, given how the thing is bought. "6⅔ tsp oyster
+ * sauce" is just "Oyster sauce"; "3 cloves garlic" is just "Garlic"; "500g mince"
+ * stays 500g. Unknown items keep everything.
+ */
+function keepsFamily(buy: DictEntry["buy_as"] | null, family: Family): boolean {
+  switch (buy) {
+    case null: return true;
+    case "bottle": return false;
+    case "volume": return family === "volume" || family === "count";
+    case "weight": return family === "mass" || family === "count";
+    case "count": return family === "count";
+    case "pack": return family === "count" || family === "mass" || PACK_UNITS.has(family);
   }
 }
 
 function formatFamily(family: Family, value: number): string {
   if (family === "mass") return value >= 1000 ? `${formatQuantity(value / 1000, "kg")}kg` : `${formatQuantity(value, "g")}g`;
   if (family === "volume") return value >= 1000 ? `${formatQuantity(value / 1000, "l")}l` : `${formatQuantity(value, "ml")}ml`;
-  if (family === "count") return formatQuantity(Math.ceil(value - 0.05), null);
+  if (family === "count") return formatQuantity(Math.max(1, Math.ceil(value - 0.05)), null);
   const unit = formatUnit(family, value);
   return `${formatQuantity(value, family)} ${unit}`;
 }
@@ -113,6 +134,8 @@ export function buildLists(input: {
   meals: ShopMeal[];
   ingredients: ShopIngredient[];
   pantry: PantryEntry[];
+  /** The household's ingredient dictionary. Without it, names are only tidied. */
+  dictionary?: DictEntry[];
   servings: number;
   startDate: string;
   lengthDays: number;
@@ -120,12 +143,22 @@ export function buildLists(input: {
   from: string;
 }): BuiltLists {
   const { slots, meals, ingredients, pantry, servings, startDate, lengthDays, from } = input;
+  const dictionary = input.dictionary ?? [];
+  const index = buildIndex(dictionary);
+  const dictById = new Map(dictionary.map((d) => [d.id, d]));
   const mealById = new Map(meals.map((m) => [m.id, m]));
+  const resolve = (name: string, quantity: number | null = null, unit: string | null = null, id?: string | null) =>
+    (id ? dictById.get(id) : undefined) ?? (dictionary.length ? matchIngredient(name, index, quantity, unit).entry : null);
+  // Pantry items resolved to dictionary entries, so "Onion" covers "brown onion".
+  const pantryResolved = pantry.map((p) => ({ ...p, entry: resolve(p.name) }));
+  const findCover = (entry: DictEntry | null, name: string) =>
+    pantryResolved.find((p) => (entry && p.entry?.id === entry.id) || pantryCovers(p.name, name));
   const fortnight = lengthDays >= 14;
   const topUpFrom = addDays(startDate, 7);
 
   type Acc = {
     list: ListKind; name: string; section: string; meal_ids: Set<string>;
+    buy: DictEntry["buy_as"] | null; ingredient_id: string | null;
     amounts: Map<Family, number>; unknown: boolean; optional: boolean; needs_check: boolean;
   };
   const acc = new Map<string, Acc>();
@@ -144,21 +177,25 @@ export function buildLists(input: {
     const batches = 1 + slots.filter((s) => s.slot_type === "leftovers" && s.leftovers_of_slot_id === slot.id).length;
 
     for (const ing of mine) {
-      const cover = pantry.find((p) => pantryCovers(p.name, ing.name));
+      const entry = resolve(ing.name, ing.quantity, ing.unit, ing.ingredient_id);
+      if (entry?.name === "Water") continue;
+      const name = entry?.name ?? tidyName(ing.name);
+      const section = entry?.section ?? ing.section;
+      const cover = findCover(entry, name);
       if (cover?.tier === "always") {
         assumed.add(cover.name);
         continue;
       }
-      const name = tidyName(ing.name);
       // Things you usually have are checked once, on the main shop.
       const list: ListKind =
-        fortnight && slot.date >= topUpFrom && PERISHABLE.has(ing.section) && cover?.tier !== "usually" ? "top_up" : "main";
-      const key = `${list}|${normName(cover?.tier === "usually" ? cover.name : name)}`;
+        fortnight && slot.date >= topUpFrom && PERISHABLE.has(section) && cover?.tier !== "usually" ? "top_up" : "main";
+      const key = `${list}|${entry?.id ?? normName(cover?.tier === "usually" ? cover.name : name)}`;
       let a = acc.get(key);
       if (!a) {
-        const display = cover?.tier === "usually" ? cover.name : name;
+        const display = entry ? entry.name : cover?.tier === "usually" ? cover.name : name;
         a = {
-          list, name: tidyName(display), section: cover?.section ?? ing.section,
+          list, name: tidyName(display), section: entry?.section ?? cover?.section ?? section, buy: entry?.buy_as ?? null,
+          ingredient_id: entry?.id ?? null,
           meal_ids: new Set(), amounts: new Map(), unknown: false, optional: true, needs_check: cover?.tier === "usually",
         };
         acc.set(key, a);
@@ -169,15 +206,20 @@ export function buildLists(input: {
         a.unknown = true;
       } else {
         const scaled = (scaleQuantity(ing.quantity, meal.servings, servings, ing.unit) ?? ing.quantity) * batches;
-        const { family, value } = toBase(scaled, ing.unit);
-        a.amounts.set(family, (a.amounts.get(family) ?? 0) + value);
+        const { family, value } = toBase(scaled, ing.unit, a.buy);
+        if (keepsFamily(a.buy, family)) a.amounts.set(family, (a.amounts.get(family) ?? 0) + value);
       }
     }
   }
 
   const items: BuiltItem[] = [...acc.values()].map((a) => {
-    const parts = [...a.amounts.entries()].map(([f, v]) => formatFamily(f, v));
+    const entries = [...a.amounts.entries()];
+    const parts = entries.map(([f, v]) => formatFamily(f, v));
+    const single = entries.length === 1 ? entries[0] : null;
     return {
+      ingredient_id: a.ingredient_id,
+      need_amount: single ? (single[0] === "count" ? Math.max(1, Math.ceil(single[1] - 0.05)) : Math.round(single[1] * 100) / 100) : null,
+      need_unit: single ? (single[0] === "mass" ? "g" : single[0] === "volume" ? "ml" : single[0]) : null,
       list: a.list,
       name: a.name,
       quantity: parts.length ? parts.join(" + ") : null,
@@ -189,9 +231,12 @@ export function buildLists(input: {
     };
   });
 
-  for (const p of pantry.filter((x) => x.tier === "regular")) {
-    if (items.some((i) => i.list === "main" && normName(i.name) === normName(p.name))) continue;
-    items.push({ list: "main", name: p.name, quantity: p.regular_quantity, section: p.section, source: "regular", meal_ids: [], needs_check: false, note: null });
+  for (const p of pantryResolved.filter((x) => x.tier === "regular")) {
+    if (items.some((i) => i.list === "main" && ((p.entry && i.ingredient_id === p.entry.id) || normName(i.name) === normName(p.name)))) continue;
+    items.push({
+      list: "main", name: p.entry?.name ?? p.name, quantity: p.regular_quantity, section: p.entry?.section ?? p.section, source: "regular",
+      meal_ids: [], needs_check: false, note: null, ingredient_id: p.entry?.id ?? null, need_amount: null, need_unit: null,
+    });
   }
 
   items.sort((x, y) =>
@@ -204,4 +249,22 @@ export function buildLists(input: {
     missing: [...missing.entries()].map(([meal_id, name]) => ({ meal_id, name })),
     topUpOn: fortnight && items.some((i) => i.list === "top_up") ? addDays(startDate, 6) : null,
   };
+}
+
+/** Format an amount in a list item's unit: g → "750g"/"1.2kg", ml, counts, or "2 tins". */
+export function formatAmount(value: number, unit: string | null): string {
+  if (unit === "g") return formatFamily("mass", value);
+  if (unit === "ml") return formatFamily("volume", value);
+  if (!unit || unit === "count") return formatFamily("count", value);
+  return formatFamily(unit, value);
+}
+
+/** What's left to buy after "we have some": the remaining amount, or a note. */
+export function remainingLabel(item: { quantity: string | null; need_amount: number | null; need_unit: string | null; have_amount: number | null; have_some: boolean }): string | null {
+  if (item.have_amount !== null && item.need_amount !== null) {
+    const left = Number(item.need_amount) - Number(item.have_amount);
+    return left > 0 ? `${formatAmount(left, item.need_unit)} more` : null;
+  }
+  if (item.have_some) return item.quantity ? `${item.quantity}, have some` : "have some";
+  return item.quantity;
 }

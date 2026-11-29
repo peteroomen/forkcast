@@ -15,6 +15,11 @@ export interface ShopItem {
   have: boolean;
   note: string | null;
   sort_order: number;
+  ingredient_id: string | null;
+  need_amount: number | null;
+  need_unit: string | null;
+  have_amount: number | null;
+  have_some: boolean;
 }
 
 export interface ShopList {

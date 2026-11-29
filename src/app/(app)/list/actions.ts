@@ -6,6 +6,8 @@ import { requireHousehold } from "@/lib/data";
 import { localDate } from "@/lib/notifications";
 import { guessSection } from "@/lib/sections";
 import { buildLists, normName } from "@/lib/shopping";
+import { getDictionary } from "@/lib/dictionary";
+import { buildIndex, matchIngredient } from "@/lib/normalise";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -25,15 +27,17 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
 
   const [mealsRes, ingRes, pantryRes] = await Promise.all([
     mealIds.length ? supabase.from("meals").select("id, name, servings").in("id", mealIds) : Promise.resolve({ data: [] }),
-    mealIds.length ? supabase.from("meal_ingredients").select("meal_id, variation_id, name, quantity, unit, section, optional").in("meal_id", mealIds) : Promise.resolve({ data: [] }),
+    mealIds.length ? supabase.from("meal_ingredients").select("meal_id, variation_id, name, quantity, unit, section, optional, ingredient_id").in("meal_id", mealIds) : Promise.resolve({ data: [] }),
     supabase.from("pantry_items").select("name, tier, section, regular_quantity").eq("household_id", hid),
   ]);
+  const dictionary = await getDictionary(supabase, hid);
 
   const built = buildLists({
     slots,
     meals: mealsRes.data ?? [],
     ingredients: (ingRes.data ?? []).map((i) => ({ ...i, quantity: i.quantity === null ? null : Number(i.quantity) })),
     pantry: pantryRes.data ?? [],
+    dictionary,
     servings: household.default_servings,
     startDate: plan.start_date,
     lengthDays: plan.length_days,
@@ -60,7 +64,11 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
     }
 
     // Keep manual items and anything already dealt with; replace the rest.
-    const { data: current } = await supabase.from("shopping_items").select("id, name, source, checked, have, needs_check").eq("list_id", listId);
+    const { data: current } = await supabase.from("shopping_items").select("id, name, source, checked, have, needs_check, have_amount, have_some, ingredient_id").eq("list_id", listId);
+    // "We have some" answers survive a rebuild.
+    const partial = new Map(
+      (current ?? []).filter((i) => i.have_some || i.have_amount !== null).map((i) => [i.ingredient_id ?? normName(i.name), i]),
+    );
     const settled = (current ?? []).filter((i) => i.source === "manual" || i.checked || i.have);
     const settledNames = new Set(settled.map((i) => normName(i.name)));
     const stale = (current ?? []).filter((i) => !settled.includes(i)).map((i) => i.id);
@@ -71,6 +79,11 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
       .map((i, idx) => ({
         household_id: hid, list_id: listId, name: i.name, quantity: i.quantity, section: i.section, source: i.source,
         meal_ids: i.meal_ids, needs_check: i.needs_check, note: i.note, sort_order: idx,
+        ingredient_id: i.ingredient_id, need_amount: i.need_amount, need_unit: i.need_unit,
+        ...(() => {
+          const prev = partial.get(i.ingredient_id ?? normName(i.name));
+          return prev ? { needs_check: false, have_some: prev.have_some, have_amount: prev.have_amount } : {};
+        })(),
       }));
     if (rows.length) {
       const { error } = await supabase.from("shopping_items").insert(rows);
@@ -92,6 +105,23 @@ export async function setChecked(id: string, checked: boolean): Promise<Result> 
 export async function answerCheck(id: string, have: boolean): Promise<Result> {
   const { supabase } = await requireHousehold();
   const { error } = await supabase.from("shopping_items").update({ needs_check: false, have }).eq("id", id);
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+/**
+ * "We have some": with an amount (in the item's unit), the list shows only the
+ * rest, and an item fully covered counts as had. Without one, it's flagged.
+ */
+export async function haveSome(id: string, amount: number | null): Promise<Result> {
+  const { supabase } = await requireHousehold();
+  const { data: item } = await supabase.from("shopping_items").select("need_amount").eq("id", id).single();
+  if (!item) return { ok: false, error: "Item not found" };
+  const covered = amount !== null && item.need_amount !== null && amount >= Number(item.need_amount);
+  const { error } = await supabase
+    .from("shopping_items")
+    .update({ needs_check: false, have_amount: amount, have_some: amount === null, have: covered })
+    .eq("id", id);
+  revalidatePath("/list");
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
@@ -179,4 +209,80 @@ export async function deletePantry(id: string): Promise<Result> {
   const { error } = await supabase.from("pantry_items").delete().eq("id", id);
   revalidatePath("/list/pantry");
   return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+// ---------- ingredient dictionary ----------
+
+/**
+ * Link every meal ingredient that isn't linked yet (or was only a guess) to the
+ * dictionary. Confident matches are linked and re-filed; guesses wait for review.
+ */
+export async function relinkIngredients(): Promise<{ ok: boolean; linked: number; review: number; unmatched: number }> {
+  const { supabase, household } = await requireHousehold();
+  const index = buildIndex(await getDictionary(supabase, household.id));
+  const { data: rows } = await supabase
+    .from("meal_ingredients")
+    .select("id, name, quantity, unit, match_status")
+    .eq("household_id", household.id)
+    .or("ingredient_id.is.null,match_status.eq.review");
+  let linked = 0, review = 0, unmatched = 0;
+  for (const r of rows ?? []) {
+    const m = matchIngredient(r.name, index, r.quantity === null ? null : Number(r.quantity), r.unit);
+    if (!m.entry) {
+      unmatched++;
+      continue;
+    }
+    const patch = m.confidence === "auto"
+      ? { ingredient_id: m.entry.id, match_status: "auto", section: m.entry.section }
+      : { ingredient_id: m.entry.id, match_status: "review" };
+    await supabase.from("meal_ingredients").update(patch).eq("id", r.id);
+    if (m.confidence === "auto") linked++;
+    else review++;
+  }
+  revalidatePath("/list/pantry");
+  return { ok: true, linked, review, unmatched };
+}
+
+/**
+ * Settle every meal ingredient called [names] as [ingredientId] (or a new
+ * dictionary entry), and remember the name as an alias so it matches next time.
+ */
+export async function confirmIngredient(
+  names: string[],
+  target: { id: string } | { name: string; section: string; buy_as: "weight" | "volume" | "count" | "pack" | "bottle" },
+): Promise<Result> {
+  const { supabase, household } = await requireHousehold();
+  let entry: { id: string; name: string; section: string; aliases: string[] } | null = null;
+  if ("id" in target) {
+    const { data } = await supabase.from("ingredients").select("id, name, section, aliases").eq("id", target.id).single();
+    entry = data;
+  } else {
+    const name = target.name.trim();
+    if (!name) return { ok: false, error: "Give it a name" };
+    const { data, error } = await supabase
+      .from("ingredients")
+      .insert({ household_id: household.id, name: name.charAt(0).toUpperCase() + name.slice(1), section: target.section, buy_as: target.buy_as })
+      .select("id, name, section, aliases")
+      .single();
+    if (error) return { ok: false, error: error.message.includes("duplicate") ? `“${name}” is already in the dictionary` : error.message };
+    entry = data;
+  }
+  if (!entry) return { ok: false, error: "Ingredient not found" };
+
+  const lower = names.map((n) => n.toLowerCase());
+  const aliases = [...new Set([...entry.aliases, ...lower.filter((n) => n !== entry!.name.toLowerCase())])];
+  await supabase.from("ingredients").update({ aliases }).eq("id", entry.id);
+
+  const { data: rows } = await supabase.from("meal_ingredients").select("id, name").eq("household_id", household.id);
+  const ids = (rows ?? []).filter((r) => lower.includes(r.name.toLowerCase())).map((r) => r.id);
+  if (ids.length) {
+    const { error } = await supabase
+      .from("meal_ingredients")
+      .update({ ingredient_id: entry.id, match_status: "confirmed", section: entry.section })
+      .in("id", ids);
+    if (error) return { ok: false, error: error.message };
+  }
+  revalidatePath("/list/pantry");
+  revalidatePath("/list");
+  return { ok: true };
 }

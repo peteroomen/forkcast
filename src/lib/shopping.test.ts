@@ -114,3 +114,66 @@ test("usually-have items are asked once, on the main shop", () => {
   assert.equal(garlic.length, 1);
   assert.equal(garlic[0].list, "main");
 });
+
+import { SEED_INGREDIENTS } from "./ingredient-seed";
+
+test("with the dictionary, today's real list comes out clean", () => {
+  const dictionary = SEED_INGREDIENTS.map((s, i) => ({ id: `d${i}`, name: s.name, section: s.section, buy_as: s.buy, aliases: s.aliases ?? [] }));
+  const meals = [
+    { id: "yaki", name: "Yakisoba", servings: 3 },
+    { id: "pork", name: "Red Cooked Pork", servings: 4 },
+    { id: "jamie", name: "Butter Chicken Drumsticks", servings: 4 },
+    { id: "pad", name: "Pad See Ew", servings: 2 },
+  ];
+  const ing = (meal_id: string, name: string, quantity: number | null, unit: string | null, section = "other") =>
+    ({ meal_id, variation_id: null, name, quantity, unit, section, optional: false });
+  const ingredients = [
+    ing("yaki", "yakisoba noodles", 3, null),          // was "servings yakisoba noodles"
+    ing("yaki", "inches carrot", 4, null),             // was "Inches carrot (7)"
+    ing("yaki", "head green cabbage", 0.25, "small"),  // was "Head green cabbage 0.4 small"
+    ing("yaki", "thinly sliced pork belly", 340, "g"),
+    ing("yaki", "oyster sauce", 4, "tsp"),             // was "6⅔ tsp"
+    ing("yaki", "spring onions/spring onions", 2, null),
+    ing("yaki", "water", 2, "tbsp"),
+    ing("pork", "pork belly", 600, "g"),
+    ing("pork", "light soy sauce", 2, "tbsp"),
+    ing("pork", "ginger", 5, "slice"),
+    ing("jamie", "Corriander", null, null, "pantry"),   // typo + wrong section
+    ing("jamie", "Tumeric", null, null),
+    ing("jamie", "Tinned tomatos", null, null),
+    ing("jamie", "carrot", 1, null),
+    ing("pad", "chicken stock", 0.5, "cup"),
+  ];
+  const slots = meals.map((m, i) => ({ id: `s${i}`, date: `2026-11-2${8 + i}`.replace("2026-11-210", "2026-11-30").replace("2026-11-211", "2026-12-01"), slot_type: "cook" as const, meal_id: m.id, variation_id: null, leftovers_of_slot_id: null }));
+  const r = buildLists({ slots, meals, ingredients, pantry: [], dictionary, servings: 5, startDate: "2026-11-28", lengthDays: 14, from: "2026-11-28" });
+  const byName = Object.fromEntries(r.items.map((i) => [i.name, i]));
+
+  assert.ok(byName["Yakisoba noodles"], "yakisoba noodles named properly");
+  assert.equal(byName["Yakisoba noodles"].section, "international");
+  assert.ok(byName["Carrots"] && !byName["Inches carrot"], "carrots merged");
+  assert.equal(byName["Carrots"].meal_ids.length, 2);
+  assert.equal(byName["Cabbage"].quantity, "1", "a whole cabbage, not 0.4");
+  assert.equal(byName["Oyster sauce"].quantity, null, "bottles have no amount");
+  assert.equal(byName["Soy sauce"].quantity, null);
+  assert.equal(byName["Ginger"].quantity, null, "5 slices isn't something you buy");
+  assert.equal(byName["Spring onions"].name, "Spring onions");
+  assert.equal(byName["Coriander"].section, "produce", "section comes from the dictionary");
+  assert.ok(byName["Turmeric"] && byName["Tinned tomatoes"]);
+  assert.ok(!byName["Water"], "water is never on the list");
+  assert.equal(byName["Sliced pork belly"].quantity, "565g");
+  assert.equal(byName["Pork belly"].quantity, "750g");
+  assert.equal(byName["Chicken stock"].quantity, "315ml", "stock in ml, scaled from 2 serves to 5");
+  assert.equal(byName["Pork belly"].need_amount, 750);
+  assert.equal(byName["Pork belly"].need_unit, "g");
+});
+
+test("have some: shows what's left", async () => {
+  const { remainingLabel } = await import("./shopping");
+  const base = { quantity: "750g", need_amount: 750, need_unit: "g", have_amount: null, have_some: false };
+  assert.equal(remainingLabel(base), "750g");
+  assert.equal(remainingLabel({ ...base, have_amount: 500 }), "250g more");
+  assert.equal(remainingLabel({ ...base, have_amount: 800 }), null);
+  assert.equal(remainingLabel({ ...base, quantity: "9", need_amount: 9, need_unit: "count", have_amount: 4 }), "5 more");
+  assert.equal(remainingLabel({ ...base, quantity: null, need_amount: null, need_unit: null, have_some: true }), "have some");
+  assert.equal(remainingLabel({ ...base, quantity: "2 tins", need_amount: 2, need_unit: "tin", have_amount: 1 }), "1 tin more");
+});

@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireHousehold } from "@/lib/data";
 import { parseIngredient } from "@/lib/ingredients";
+import { getDictionary } from "@/lib/dictionary";
+import { buildIndex, matchIngredient, type Index } from "@/lib/normalise";
 import { importRecipeFromUrl, type ImportedRecipe } from "@/lib/recipe-import";
 
 const nullableText = z
@@ -58,24 +60,32 @@ export type MealInputT = z.input<typeof MealInput>;
 
 export type SaveResult = { ok: false; error: string } | { ok: true; id: string };
 
+/**
+ * Rows for meal_ingredients. With the household dictionary, each one is linked
+ * to its entry and filed in the entry's section.
+ */
 function ingredientRows(
   list: z.infer<typeof IngredientInput>[],
   base: { household_id: string; meal_id: string; variation_id: string | null },
+  index?: Index,
 ) {
   return list
     .map((i) => ({ ...i, text: i.text.trim() }))
     .filter((i) => i.text)
     .map((i, idx) => {
       const p = parseIngredient(i.text);
+      const m = index ? matchIngredient(p.name || i.text, index, p.quantity, p.unit) : null;
       return {
         ...base,
         name: p.name || i.text,
         quantity: p.quantity,
         unit: p.unit,
         note: p.note,
-        section: i.section,
+        section: m?.entry && m.confidence === "auto" ? m.entry.section : i.section,
         optional: i.optional,
         sort_order: idx,
+        ingredient_id: m?.entry?.id ?? null,
+        match_status: m?.entry ? m.confidence : null,
       };
     });
 }
@@ -136,12 +146,13 @@ export async function saveMeal(input: MealInputT): Promise<SaveResult> {
     }
   }
 
-  // Ingredients: replace wholesale.
+  // Ingredients: replace wholesale, linked to the dictionary.
+  const index = buildIndex(await getDictionary(supabase, household_id));
   await supabase.from("meal_ingredients").delete().eq("meal_id", mealId);
   const rows = [
-    ...ingredientRows(ingredients, { household_id, meal_id: mealId, variation_id: null }),
+    ...ingredientRows(ingredients, { household_id, meal_id: mealId, variation_id: null }, index),
     ...variations.flatMap((v, idx) =>
-      ingredientRows(v.ingredients, { household_id, meal_id: mealId!, variation_id: variationIds[idx] }),
+      ingredientRows(v.ingredients, { household_id, meal_id: mealId!, variation_id: variationIds[idx] }, index),
     ),
   ];
   if (rows.length) {
@@ -176,7 +187,8 @@ async function fillFromLink(supabase: Db, household_id: string, mealId: string):
   } catch (e) {
     return { name: meal.name, error: e instanceof Error ? e.message : "Couldn't read the link" };
   }
-  const rows = ingredientRows(recipe.ingredients, { household_id, meal_id: mealId, variation_id: null });
+  const index = buildIndex(await getDictionary(supabase, household_id));
+  const rows = ingredientRows(recipe.ingredients, { household_id, meal_id: mealId, variation_id: null }, index);
   if (!rows.length) return { name: meal.name, error: "The page had no ingredient list" };
   const { error } = await supabase.from("meal_ingredients").insert(rows);
   if (error) return { name: meal.name, error: error.message };

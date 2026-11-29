@@ -13,7 +13,7 @@ const TIERS = [
   { id: "regular", title: "Every shop", sub: "Added to every main shop, whatever's planned: milk, bread." },
 ] as const;
 
-export function PantryEditor({ items }: { items: PantryItem[] }) {
+export function PantryEditor({ items, review }: { items: PantryItem[]; review?: React.ReactNode }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +37,7 @@ export function PantryEditor({ items }: { items: PantryItem[] }) {
       {error && <p className="mt-3 rounded-xl bg-accent-soft p-3 text-[14px] text-accent">{error}</p>}
 
       <div className="mt-5 space-y-4">
+        {review}
         {TIERS.map((t) => (
           <section key={t.id} className="card p-4">
             <h2 className="font-display text-lg font-semibold">{t.title}</h2>
