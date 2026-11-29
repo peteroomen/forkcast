@@ -21,9 +21,13 @@ export function PantryEditor({ items, review }: { items: PantryItem[]; review?: 
   function run(fn: () => Promise<{ ok: boolean; error?: string }>) {
     setError(null);
     start(async () => {
+      // The actions revalidate this page, and the fresh copy comes back with
+      // their response; only a failed save needs to re-read what's stored.
       const res = await fn();
-      if (!res.ok) setError(res.error ?? "Couldn't save");
-      router.refresh();
+      if (!res.ok) {
+        setError(res.error ?? "Couldn't save");
+        router.refresh();
+      }
     });
   }
 

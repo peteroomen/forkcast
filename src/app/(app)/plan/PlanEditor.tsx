@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { Check, ChevronRight, Loader2, MoreHorizontal, Search, Sparkles, Timer, Trash2, Utensils, X, Zap } from "lucide-react";
 import type { Member } from "@/lib/types";
@@ -14,7 +13,6 @@ import { deletePlan, updateSlots, type SlotPatchT } from "./actions";
 const TYPE_LABEL: Record<SlotType, string> = { cook: "Cook", leftovers: "Leftovers", takeaway: "Takeaway", out: "Out" };
 
 export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPageData; members: Member[] }) {
-  const router = useRouter();
   const [slots, setSlots] = useState<PlanSlot[]>(plan.slots);
   const [picking, setPicking] = useState<number | null>(null);
   const [logging, setLogging] = useState<PlanSlot | null>(null);
@@ -131,9 +129,8 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
                 className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-accent hover:bg-surface-2"
                 onClick={async () => {
                   if (!confirm("Delete this whole plan?")) return;
-                  const res = await deletePlan(plan.id);
-                  if (res.ok) router.refresh();
-                  else setError(res.error);
+                  const res = await deletePlan(plan.id); // revalidates /plan
+                  if (!res.ok) setError(res.error);
                 }}
               >
                 <Trash2 className="size-4" /> Delete plan
@@ -203,10 +200,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
           defaultCookId={logging.cook_member_id}
           defaultDate={logging.date}
           planSlotId={logging.id}
-          onClose={() => {
-            setLogging(null);
-            router.refresh();
-          }}
+          onClose={() => setLogging(null)} // logMeal revalidates /plan itself
         />
       )}
     </section>

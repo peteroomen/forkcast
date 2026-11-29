@@ -42,10 +42,8 @@ export function SettingsForm({
         removed,
       });
       setMsg(res.ok ? { ok: true, text: "Saved" } : { ok: false, text: res.error ?? "Couldn't save" });
-      if (res.ok) {
-        setRemoved([]);
-        router.refresh();
-      }
+      // saveSettings revalidates everything; the fresh page comes back with it.
+      if (res.ok) setRemoved([]);
     });
   }
 

@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft, BookOpen, Brain, Download, Loader2, CalendarCheck, ExternalLink, Pencil, Repeat, Snowflake, Sprout, Timer, Trash2, Users,
 } from "lucide-react";
@@ -256,7 +255,6 @@ function IngredientList({ items, from, to }: { items: Ingredient[]; from: number
 }
 
 function FetchFromLink({ mealId }: { mealId: string }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -270,7 +268,6 @@ function FetchFromLink({ mealId }: { mealId: string }) {
             setError(null);
             const res = await fillFromLinks([mealId]);
             if (res.failed.length) setError(res.failed[0].error);
-            router.refresh();
           })
         }
       >

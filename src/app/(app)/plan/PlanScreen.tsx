@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { CalendarPlus, Loader2 } from "lucide-react";
 import type { Member } from "@/lib/types";
@@ -55,7 +54,6 @@ export function PlanScreen({ data, members, cycleLength }: { data: PlanPageData;
 }
 
 function NewPlan({ defaultStart, cycleLength, compact, onCreated }: { defaultStart: string; cycleLength: 7 | 14; compact: boolean; onCreated: () => void }) {
-  const router = useRouter();
   const [start, setStart] = useState(defaultStart);
   const [length, setLength] = useState<7 | 14>(cycleLength);
   const [error, setError] = useState<string | null>(null);
@@ -64,9 +62,9 @@ function NewPlan({ defaultStart, cycleLength, compact, onCreated }: { defaultSta
   function create() {
     setError(null);
     startT(async () => {
+      // createPlan revalidates /plan, so the new plan arrives with its response.
       const res = await createPlan(start, length);
       if (!res.ok) return setError(res.error);
-      router.refresh();
       onCreated();
     });
   }

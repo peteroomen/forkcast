@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Check, Loader2, Plus, RefreshCw } from "lucide-react";
 import { SECTIONS } from "@/lib/sections";
@@ -17,7 +16,6 @@ type Dict = { id: string; name: string; section: string }[];
 
 /** Ingredients the matcher couldn't place (or only guessed): settle them once, for every meal. */
 export function IngredientReview({ groups, dictionary }: { groups: ReviewGroup[]; dictionary: Dict }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
 
@@ -26,7 +24,6 @@ export function IngredientReview({ groups, dictionary }: { groups: ReviewGroup[]
     start(async () => {
       const r = await relinkIngredients();
       setNote(`Linked ${r.linked} automatically${r.review ? `, ${r.review} to check` : ""}${r.unmatched ? `, ${r.unmatched} not recognised` : ""}.`);
-      router.refresh();
     });
   }
 
@@ -49,7 +46,7 @@ export function IngredientReview({ groups, dictionary }: { groups: ReviewGroup[]
       ) : (
         <ul className="mt-3 divide-y divide-line">
           {groups.map((g) => (
-            <ReviewRow key={g.key} group={g} dictionary={dictionary} onDone={() => router.refresh()} />
+            <ReviewRow key={g.key} group={g} dictionary={dictionary} />
           ))}
         </ul>
       )}
@@ -57,7 +54,7 @@ export function IngredientReview({ groups, dictionary }: { groups: ReviewGroup[]
   );
 }
 
-function ReviewRow({ group, dictionary, onDone }: { group: ReviewGroup; dictionary: Dict; onDone: () => void }) {
+function ReviewRow({ group, dictionary }: { group: ReviewGroup; dictionary: Dict }) {
   const [mode, setMode] = useState<"idle" | "pick" | "new">("idle");
   const [pick, setPick] = useState("");
   const [newName, setNewName] = useState(group.names[0]);
@@ -69,9 +66,9 @@ function ReviewRow({ group, dictionary, onDone }: { group: ReviewGroup; dictiona
   function run(target: Parameters<typeof confirmIngredient>[1]) {
     setError(null);
     start(async () => {
+      // On success the page comes back refreshed with the action's response.
       const res = await confirmIngredient(group.names, target);
       if (!res.ok) setError(res.error);
-      else onDone();
     });
   }
   const picked = dictionary.find((d) => d.name.toLowerCase() === pick.trim().toLowerCase());
