@@ -36,12 +36,38 @@ went from ~1.15s to ~0.43s and cold ones from ~3.4s to ~1.4s.
   instant (~60ms); saving anything clears it.
 - A skeleton appears the moment you tap a tab.
 
+**Done (second pass):** the server was already quick (each screen's queries
+take ~5ms in the database; page TTFB from the US stays ~0.35s, which is nearly
+all distance to Seoul). What was slow was the phone waiting on round trips:
+- First tap on a tab, opening a meal and opening Pantry took ~0.8s; now ~50-100ms.
+  Tabs are prefetched with their data (and re-prefetched after a save, on
+  returning to the app and on each navigation), as are visible meal cards and
+  the Pantry link. Prefetched copies are trusted for 2 minutes.
+- Saves that refreshed twice (action revalidates, then `router.refresh()`) now
+  render once: starting a plan and building the list went from ~1.3s to ~0.8s.
+  Saving a new meal ~1.8s to ~1.3s (the action redirects to the meal).
+- Shopping list: ticks from another phone are applied in place (no page
+  refetch, ~0.5s sooner), this phone no longer refetches after its own ticks,
+  and on connecting it re-reads the items, so a tick made before it was
+  listening no longer goes missing. The realtime client loads after the list
+  shows (/list JS 154kB to 117kB).
+- The start page no longer loads supabase-js just to check for a session (/
+  140kB to 103kB). Plan/list/pantry queries run in one parallel batch, the
+  pantry page no longer builds the whole shopping page's data, the meal list
+  sends only the columns it shows (93kB to 46kB), and multi-row saves run side by side.
+
 **Next:**
-- Cold starts: check Vercel Fluid compute is on for the project; consider a
-  light keep-warm ping during the day.
-- Optimistic updates everywhere a tap waits on the server (library edits,
-  settings), and keep the meal library client-side between pages.
-- Fold each screen's queries into one RPC or view (the plan page makes six).
+- Cold starts: Fluid compute is the default for a project this new, but the
+  API doesn't show it; confirm in Vercel > Settings > Functions. A cold
+  function still costs ~1s on the first request after idle.
+- Saves still wait one round trip (~0.5s from the US, similar from NZ) for the
+  server's fresh page: e.g. adding a shopping item, starting a plan, saving a
+  meal. Make these optimistic where a wrong guess is harmless.
+- Edit forms are deliberately not prefetched (a stale prefetched form could
+  overwrite someone else's change).
+- An RPC per screen would save one more in-region round trip (~5-10ms): not
+  worth it yet. No missing indexes matter at this size (tables are hundreds of
+  rows).
 - Real numbers from phones: Vercel Speed Insights.
 
 ## 3. Inline editing and tidier navigation
