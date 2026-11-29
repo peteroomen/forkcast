@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { AlertTriangle, Check, ChevronDown, Loader2, MoreVertical, Package, Plus, RefreshCw, ShoppingBasket } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import type { ListPageData, ShopItem, ShopList } from "@/lib/list-data";
 import { SECTIONS } from "@/lib/sections";
 import { addDays, dayLabel } from "@/lib/notifications";
@@ -20,19 +19,45 @@ export function ListScreen({ data }: { data: ListPageData }) {
   const [lists, setLists] = useState(data.lists);
   useEffect(() => setLists(data.lists), [data.lists]);
 
-  // Live updates from other phones: refetch (debounced) on any item change.
+  // Live updates from other phones. A changed item (a tick, "got it") carries
+  // its new row, so it is applied in place; added or removed items refetch the
+  // page (debounced). When the channel (re)connects, anything older than a few
+  // seconds is refetched too, since changes made while we weren't listening,
+  // or while this screen sat in the router cache, never arrive as events.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadedAt = useRef(data.loadedAt);
+  loadedAt.current = data.loadedAt;
+  const listsRef = useRef(lists);
+  listsRef.current = lists;
   useEffect(() => {
-    const supabase = createClient();
-    const channel = supabase
-      .channel(`shopping-${data.householdId}`)
-      .on("postgres_changes", { event: "*", schema: "forkcast", table: "shopping_items", filter: `household_id=eq.${data.householdId}` }, () => {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => router.refresh(), 400);
-      })
-      .subscribe();
+    let stopped = false;
+    let unsubscribe = () => {};
+    const refresh = () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => router.refresh(), 400);
+    };
+    const onChange = (payload: { eventType: string; new: unknown }) => {
+      const row = payload.eventType === "UPDATE" ? (payload.new as ShopItem) : null;
+      // Not an update, or an item we don't have (a list we haven't loaded): refetch.
+      if (!row?.id || !listsRef.current.some((l) => l.id === row.list_id && l.items.some((i) => i.id === row.id))) return refresh();
+      setLists((ls) => ls.map((l) => (l.id !== row.list_id ? l : { ...l, items: l.items.map((i) => (i.id === row.id ? { ...i, ...row } : i)) })));
+    };
+    // The realtime client is loaded once the list is on screen, not before it.
+    import("@/lib/supabase/client").then(({ createClient }) => {
+      if (stopped) return;
+      const supabase = createClient();
+      const channel = supabase
+        .channel(`shopping-${data.householdId}`)
+        .on("postgres_changes", { event: "*", schema: "forkcast", table: "shopping_items", filter: `household_id=eq.${data.householdId}` }, onChange)
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED" && Date.now() - loadedAt.current > 5000) refresh();
+        });
+      unsubscribe = () => void supabase.removeChannel(channel);
+    });
     return () => {
-      supabase.removeChannel(channel);
+      stopped = true;
+      if (timer.current) clearTimeout(timer.current);
+      unsubscribe();
     };
   }, [data.householdId, router]);
 
@@ -60,11 +85,11 @@ export function ListScreen({ data }: { data: ListPageData }) {
     if (!planId) return;
     setError(null);
     startBuild(async () => {
+      // buildShopping revalidates /list: the new list comes back with it.
       const res = await buildShopping(planId);
       if (!res.ok) return setError(res.error);
       setMissing(res.missing ?? []);
       setTab("main");
-      router.refresh();
     });
   }
 
@@ -83,7 +108,6 @@ export function ListScreen({ data }: { data: ListPageData }) {
         ...res.failed.map((f) => `${f.name}: ${f.error}`),
       ];
       setFetchNote(parts.join(" "));
-      router.refresh();
     });
   }
 
@@ -114,7 +138,7 @@ export function ListScreen({ data }: { data: ListPageData }) {
     <div className="mx-auto max-w-2xl">
       <div className="flex items-end justify-between gap-3">
         <h1 className="font-display text-3xl font-semibold tracking-tight">Shopping</h1>
-        <Link href="/list/pantry" className="btn-ghost px-3 py-1.5 text-[14px]">
+        <Link href="/list/pantry" prefetch className="btn-ghost px-3 py-1.5 text-[14px]">
           <Package className="size-4" /> Pantry
         </Link>
       </div>
@@ -208,8 +232,7 @@ export function ListScreen({ data }: { data: ListPageData }) {
         onRemove={(i) => { patchItem(i.id, null); removeItem(i.id); }}
         onAlways={(i) => { patchItem(i.id, null); alwaysHave(i.id); }}
         onSome={(i) => (i.need_amount !== null ? setSomeFor(i) : saveSome(i, null))}
-        onAdded={() => router.refresh()}
-        onFinish={async (l) => { await finishList(l.id); router.refresh(); }}
+        onFinish={(l) => void finishList(l.id)}
       />
 
       {assumed.length > 0 && planLists.length > 0 && (
@@ -257,7 +280,7 @@ function PantryCheck({ items, onAnswer, onSome }: { items: ShopItem[]; onAnswer:
 }
 
 function ItemList({
-  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onAdded, onFinish,
+  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onFinish,
 }: {
   list: ShopList | null;
   mealNames: Record<string, string>;
@@ -266,7 +289,6 @@ function ItemList({
   onRemove: (i: ShopItem) => void;
   onAlways: (i: ShopItem) => void;
   onSome: (i: ShopItem) => void;
-  onAdded: () => void;
   onFinish: (l: ShopList) => void;
 }) {
   const [text, setText] = useState("");
@@ -290,8 +312,7 @@ function ItemList({
     setText("");
     startAdd(async () => {
       const id = list?.id ?? (await onAddNeedsList());
-      if (id) await addItem(id, value);
-      onAdded();
+      if (id) await addItem(id, value); // revalidates /list
     });
   }
 
