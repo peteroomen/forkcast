@@ -42,6 +42,8 @@ export interface PantryItem {
 
 export interface ListPageData {
   today: string;
+  /** When the server read this (ms), so a screen shown from cache knows its age. */
+  loadedAt: number;
   householdId: string;
   plans: { id: string; start_date: string; length_days: number; planned: number; missing: { meal_id: string; name: string }[] }[];
   lists: ShopList[];
@@ -54,14 +56,14 @@ export async function getListPage(): Promise<ListPageData> {
   const hid = household.id;
   const today = localDate(new Date(), household.timezone);
 
-  const [plansRes, listsRes, pantryRes, mealsRes] = await Promise.all([
+  const [plansRes, listsRes, pantryRes, mealsRes, ingMealsRes] = await Promise.all([
     supabase.from("plans").select("id, start_date, length_days, plan_slots(meal_id, slot_type, date)").eq("household_id", hid).gte("start_date", addDays(today, -13)).order("start_date"),
     supabase.from("shopping_lists").select("*, shopping_items(*)").eq("household_id", hid).eq("status", "open").order("created_at"),
     supabase.from("pantry_items").select("id, name, tier, section, regular_quantity").eq("household_id", hid).order("name"),
     supabase.from("meals").select("id, name").eq("household_id", hid),
+    supabase.from("meal_ingredients").select("meal_id").eq("household_id", hid),
   ]);
-  const { data: ingMeals } = await supabase.from("meal_ingredients").select("meal_id").eq("household_id", hid);
-  const hasIngredients = new Set((ingMeals ?? []).map((i) => i.meal_id));
+  const hasIngredients = new Set((ingMealsRes.data ?? []).map((i) => i.meal_id));
   const nameOf = new Map((mealsRes.data ?? []).map((m) => [m.id, m.name]));
 
   const plans = (plansRes.data ?? [])
@@ -83,6 +85,7 @@ export async function getListPage(): Promise<ListPageData> {
 
   return {
     today,
+    loadedAt: Date.now(),
     householdId: hid,
     plans,
     lists,

@@ -52,7 +52,11 @@ export async function requireHousehold() {
   return ctx as typeof ctx & { household: Household };
 }
 
-export interface LibraryMeal extends Meal {
+/** Just what the meal list shows and filters on (not methods and notes). */
+const LIBRARY_COLUMNS = "id, name, kind, course, cuisine, protein, effort, tags, target_interval_days, total_minutes, needs_recipe";
+type LibraryColumns = "id" | "name" | "kind" | "course" | "cuisine" | "protein" | "effort" | "tags" | "target_interval_days" | "total_minutes" | "needs_recipe";
+
+export interface LibraryMeal extends Pick<Meal, LibraryColumns> {
   cook_ids: string[];
   variation_names: string[];
   stats: MealStats | null;
@@ -61,7 +65,7 @@ export interface LibraryMeal extends Meal {
 export async function getLibrary(): Promise<LibraryMeal[]> {
   const { supabase, household } = await requireHousehold();
   const [meals, cooks, variations, stats] = await Promise.all([
-    supabase.from("meals").select("*").eq("household_id", household.id).eq("archived", false).order("name"),
+    supabase.from("meals").select(LIBRARY_COLUMNS).eq("household_id", household.id).eq("archived", false).order("name"),
     supabase.from("meal_cooks").select("meal_id, member_id").eq("household_id", household.id),
     supabase.from("meal_variations").select("meal_id, name, sort_order").eq("household_id", household.id).eq("archived", false).order("sort_order"),
     supabase.from("meal_stats").select("*").eq("household_id", household.id),
@@ -74,7 +78,7 @@ export async function getLibrary(): Promise<LibraryMeal[]> {
   for (const v of variations.data ?? []) varMap.set(v.meal_id, [...(varMap.get(v.meal_id) ?? []), v.name]);
   const statMap = new Map<string, MealStats>((stats.data ?? []).map((s) => [s.meal_id, s as MealStats]));
 
-  return (meals.data as Meal[]).map((m) => ({
+  return (meals.data as unknown as Pick<Meal, LibraryColumns>[]).map((m) => ({
     ...m,
     cook_ids: cookMap.get(m.id) ?? [],
     variation_names: varMap.get(m.id) ?? [],

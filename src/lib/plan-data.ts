@@ -51,16 +51,22 @@ export async function getPlanPage(): Promise<PlanPageData> {
   const today = localDate(new Date(), household.timezone);
   const hid = household.id;
 
-  const [plansRes, mealsRes, cooksRes, varsRes, statsRes, logRes] = await Promise.all([
+  const [plansRes, mealsRes, cooksRes, varsRes, statsRes, logRes, ingMealsRes] = await Promise.all([
     supabase.from("plans").select("*, plan_slots(*)").eq("household_id", hid).gte("start_date", addDays(today, -13)).order("start_date"),
-    supabase.from("meals").select("*").eq("household_id", hid).eq("archived", false).order("name"),
+    supabase
+      .from("meals")
+      .select("id, name, kind, course, effort, total_minutes, weeknight_ok, fresh_heavy, batch_friendly, protein, cuisine, target_interval_days, prep_note")
+      .eq("household_id", hid)
+      .eq("archived", false)
+      .order("name"),
     supabase.from("meal_cooks").select("meal_id, member_id").eq("household_id", hid),
     supabase.from("meal_variations").select("id, meal_id, name, sort_order").eq("household_id", hid).eq("archived", false).order("sort_order"),
-    supabase.from("meal_stats").select("*").eq("household_id", hid),
+    supabase.from("meal_stats").select("meal_id, days_since, avg_rating, latest_make_again").eq("household_id", hid),
     supabase.from("meal_log").select("date, meal_id, variation_id").eq("household_id", hid).gte("date", addDays(today, -365)),
+    // Which meals have ingredients: one row per ingredient, but only the id.
+    supabase.from("meal_ingredients").select("meal_id").eq("household_id", hid),
   ]);
-  const { data: ingMeals } = await supabase.from("meal_ingredients").select("meal_id").eq("household_id", hid);
-  const withIngredients = new Set((ingMeals ?? []).map((i) => i.meal_id));
+  const withIngredients = new Set((ingMealsRes.data ?? []).map((i) => i.meal_id));
 
   const plans: Plan[] = (plansRes.data ?? [])
     .map(({ plan_slots, ...p }) => ({ ...p, slots: [...(plan_slots as PlanSlot[])].sort((a, b) => a.date.localeCompare(b.date)) }) as Plan)

@@ -226,6 +226,7 @@ export async function relinkIngredients(): Promise<{ ok: boolean; linked: number
     .eq("household_id", household.id)
     .or("ingredient_id.is.null,match_status.eq.review");
   let linked = 0, review = 0, unmatched = 0;
+  const updates: { id: string; patch: { ingredient_id: string; match_status: string; section?: string } }[] = [];
   for (const r of rows ?? []) {
     const m = matchIngredient(r.name, index, r.quantity === null ? null : Number(r.quantity), r.unit);
     if (!m.entry) {
@@ -235,9 +236,13 @@ export async function relinkIngredients(): Promise<{ ok: boolean; linked: number
     const patch = m.confidence === "auto"
       ? { ingredient_id: m.entry.id, match_status: "auto", section: m.entry.section }
       : { ingredient_id: m.entry.id, match_status: "review" };
-    await supabase.from("meal_ingredients").update(patch).eq("id", r.id);
+    updates.push({ id: r.id, patch });
     if (m.confidence === "auto") linked++;
     else review++;
+  }
+  // A few at a time rather than one round trip after another.
+  for (let i = 0; i < updates.length; i += 10) {
+    await Promise.all(updates.slice(i, i + 10).map((u) => supabase.from("meal_ingredients").update(u.patch).eq("id", u.id)));
   }
   revalidatePath("/list/pantry");
   return { ok: true, linked, review, unmatched };

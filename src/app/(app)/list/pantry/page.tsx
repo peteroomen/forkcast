@@ -1,13 +1,14 @@
 import { requireHousehold } from "@/lib/data";
-import { getListPage } from "@/lib/list-data";
+import type { PantryItem } from "@/lib/list-data";
 import { PantryEditor } from "./PantryEditor";
 import { IngredientReview, type ReviewGroup } from "./IngredientReview";
 
 export const metadata = { title: "Pantry · Forkcast" };
 
 export default async function PantryPage() {
-  const [{ pantry }, { supabase, household }] = await Promise.all([getListPage(), requireHousehold()]);
-  const [rowsRes, dictRes] = await Promise.all([
+  const { supabase, household } = await requireHousehold();
+  const [pantryRes, rowsRes, dictRes] = await Promise.all([
+    supabase.from("pantry_items").select("id, name, tier, section, regular_quantity").eq("household_id", household.id).order("name"),
     supabase
       .from("meal_ingredients")
       .select("name, ingredient_id, match_status, meals(name, archived)")
@@ -15,6 +16,7 @@ export default async function PantryPage() {
       .or("ingredient_id.is.null,match_status.eq.review"),
     supabase.from("ingredients").select("id, name, section").eq("household_id", household.id).order("name"),
   ]);
+  const pantry = (pantryRes.data ?? []) as PantryItem[];
   const dict = dictRes.data ?? [];
   const byId = new Map(dict.map((d) => [d.id, d]));
 

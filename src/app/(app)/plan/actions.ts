@@ -53,10 +53,10 @@ export async function updateSlots(updates: { id: string; patch: SlotPatchT }[]):
   const parsed = z.array(z.object({ id: z.string().uuid(), patch: SlotPatch })).safeParse(updates);
   if (!parsed.success) return { ok: false, error: "Bad update" };
   const { supabase } = await requireHousehold();
-  for (const { id, patch } of parsed.data) {
-    const { error } = await supabase.from("plan_slots").update(patch).eq("id", id);
-    if (error) return { ok: false, error: error.message };
-  }
+  // Each slot is its own row; update them side by side rather than one by one.
+  const results = await Promise.all(parsed.data.map(({ id, patch }) => supabase.from("plan_slots").update(patch).eq("id", id)));
+  const failed = results.find((r) => r.error);
+  if (failed?.error) return { ok: false, error: failed.error.message };
   revalidatePath("/plan");
   return { ok: true };
 }
