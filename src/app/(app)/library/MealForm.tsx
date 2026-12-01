@@ -6,6 +6,9 @@ import { Archive, ArrowLeft, BookOpen, Brain, Link2, Loader2, Plus, Trash2 } fro
 import type { Member } from "@/lib/types";
 import { PROTEINS } from "@/lib/types";
 import { FREQUENCIES } from "@/lib/rotation";
+import { BackLink } from "@/components/BackLink";
+import { previousPath } from "@/components/NavHistory";
+import { useRouter } from "next/navigation";
 import { IngredientEditor, newKey as k, toRows, type Row } from "@/components/IngredientRows";
 import type { DictEntry } from "@/lib/normalise";
 import { PROTEIN_LABEL } from "@/components/bits";
@@ -22,6 +25,7 @@ export function MealForm({
   startWithImport?: boolean;
   dictionary?: DictEntry[];
 }) {
+  const router = useRouter();
   const [m, setM] = useState(() => ({
     ...initial,
     notes: initial.notes ?? "",
@@ -90,9 +94,13 @@ export function MealForm({
       variations: variations.map((v) => ({ id: v.id, name: v.name, notes: v.notes, method: v.method, ingredients: clean(v.ingredients) })),
     };
     startSave(async () => {
-      // On success the action redirects to the meal page (in the same response).
+      // A new meal redirects to its page from the action. An edit comes back
+      // here: return to the meal page it was opened from.
       const res = await saveMeal(payload);
-      if (res && !res.ok) setError(res.error);
+      if (!res) return;
+      if (!res.ok) return setError(res.error);
+      if (previousPath() === `/library/${res.id}`) router.back();
+      else router.replace(`/library/${res.id}`);
     });
   }
 
@@ -101,9 +109,7 @@ export function MealForm({
 
   return (
     <div className="mx-auto max-w-2xl">
-      <Link href={isEdit ? `/library/${initial.id}` : "/library"} className="-ml-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[14px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> {isEdit ? "Back" : "Meals"}
-      </Link>
+      <BackLink fallback={isEdit ? `/library/${initial.id}` : "/library"} />
       <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight">{isEdit ? `Edit ${initial.name}` : "Add a meal"}</h1>
 
       {/* Import */}

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
 import { requireHousehold } from "@/lib/data";
 import { parseIngredient } from "@/lib/ingredients";
@@ -58,8 +58,8 @@ const MealInput = z.object({
 
 export type MealInputT = z.input<typeof MealInput>;
 
-/** Only failures come back: on success saveMeal redirects to the meal. */
-export type SaveResult = { ok: false; error: string };
+/** A new meal redirects to its page; an edit comes back ok and the form steps back to the meal. */
+export type SaveResult = { ok: false; error: string } | { ok: true; id: string };
 
 /**
  * Rows for meal_ingredients. With the household dictionary, each one is linked
@@ -182,9 +182,11 @@ export async function saveMeal(input: MealInputT): Promise<SaveResult> {
 
   revalidatePath("/library");
   revalidatePath(`/library/${mealId}`);
-  // Redirecting from here sends the meal page back with this response, rather
-  // than the browser asking for it in a second round trip.
-  redirect(`/library/${mealId}`);
+  // An edit: the form goes back to the meal page it came from (refreshed by
+  // the revalidation above), so history doesn't gain a second copy of it.
+  if (id) return { ok: true, id };
+  // A new meal: replace the form with the meal page, in this same response.
+  redirect(`/library/${mealId}`, RedirectType.replace);
 }
 
 type Db = Awaited<ReturnType<typeof requireHousehold>>["supabase"];
@@ -394,4 +396,13 @@ export async function quickSaveMeal(input: z.input<typeof QuickInput>): Promise<
   revalidatePath("/library");
   revalidatePath(`/library/${id}`);
   return { ok: true };
+}
+
+// ---------- meal sheet (view a meal over the plan or list) ----------
+
+/** A meal's details plus the household's serving size, for the meal sheet. */
+export async function getMealPeek(id: string): Promise<{ detail: import("@/lib/data").MealDetail; servings: number } | null> {
+  const { getMeal } = await import("@/lib/data");
+  const [{ household }, detail] = await Promise.all([requireHousehold(), getMeal(id)]);
+  return detail ? { detail, servings: household.default_servings } : null;
 }

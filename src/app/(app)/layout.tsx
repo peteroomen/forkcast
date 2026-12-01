@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { BottomNav, SideNav, TabPrefetcher } from "@/components/Nav";
 import { InstallBanner } from "@/components/InstallBanner";
+import { NavHistory } from "@/components/NavHistory";
 import { requireHousehold } from "@/lib/data";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -21,6 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {children}
       </main>
       <BottomNav />
+      <NavHistory />
       <TabPrefetcher at={Date.now()} />
     </div>
   );

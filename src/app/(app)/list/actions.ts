@@ -291,3 +291,9 @@ export async function confirmIngredient(
   revalidatePath("/list");
   return { ok: true };
 }
+
+/** Pantry tiers and ingredients to check, for the Pantry sheet on the Shopping page. */
+export async function loadPantry() {
+  const { getPantryData } = await import("@/lib/pantry-data");
+  return getPantryData();
+}

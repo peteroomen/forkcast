@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackToClose } from "@/lib/use-back-to-close";
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { ExternalLink, Loader2, X } from "lucide-react";
@@ -22,6 +23,7 @@ export function MealQuickEdit({
   /** Start with an empty ingredient line ready to type into. */
   focusIngredients?: boolean;
 }) {
+  useBackToClose(onClose);
   const [data, setData] = useState<QuickEditData | null>(null);
   const [missing, setMissing] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);

@@ -14,6 +14,7 @@ import { CookDots, DueBadge, EffortTag, PROTEIN_LABEL } from "@/components/bits"
 import { deleteLog, fillFromLinks } from "../actions";
 import { LogDinner } from "./LogDinner";
 import { MealQuickEdit } from "@/components/MealQuickEdit";
+import { BackLink } from "@/components/BackLink";
 
 const RATING = { 1: "👍", 0: "😐", [-1]: "👎" } as Record<number, string>;
 
@@ -39,9 +40,7 @@ export function MealView({ detail, members, householdServings }: { detail: MealD
   return (
     <div className="mx-auto max-w-3xl">
       <div className="flex items-center justify-between">
-        <Link href="/library" className="-ml-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[14px] text-muted hover:text-ink">
-          <ArrowLeft className="size-4" /> Meals
-        </Link>
+        <BackLink fallback="/library" />
         <Link href={`/library/${meal.id}/edit`} className="btn-ghost px-3 py-1.5 text-[14px]">
           <Pencil className="size-3.5" /> Edit
         </Link>

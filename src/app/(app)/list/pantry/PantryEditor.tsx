@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { ArrowLeft, ChevronDown, Plus, X } from "lucide-react";
 import type { PantryItem } from "@/lib/list-data";
 import { deletePantry, savePantry } from "../actions";
+import { BackLink } from "@/components/BackLink";
 
 const TIERS = [
   { id: "always", title: "Always have", sub: "Never asked about, never listed: salt, oil, the lemon tree." },
@@ -13,7 +14,11 @@ const TIERS = [
   { id: "regular", title: "Every shop", sub: "Added to every main shop, whatever's planned: milk, bread." },
 ] as const;
 
-export function PantryEditor({ items, review }: { items: PantryItem[]; review?: React.ReactNode }) {
+/**
+ * Pantry tiers. As a page it has its own header; [embedded] in a sheet it
+ * doesn't, and [onChanged] reloads the sheet's data after each change.
+ */
+export function PantryEditor({ items, review, embedded = false, onChanged }: { items: PantryItem[]; review?: React.ReactNode; embedded?: boolean; onChanged?: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -26,21 +31,24 @@ export function PantryEditor({ items, review }: { items: PantryItem[]; review?: 
       const res = await fn();
       if (!res.ok) {
         setError(res.error ?? "Couldn't save");
-        router.refresh();
+        if (!onChanged) router.refresh();
       }
+      onChanged?.();
     });
   }
 
   return (
     <div className="mx-auto max-w-2xl">
-      <Link href="/list" className="-ml-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[14px] text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Shopping
-      </Link>
-      <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight">Pantry</h1>
-      <p className="mt-1 text-[14px] text-muted">So the list only shows what you actually need to buy.</p>
+      {!embedded && (
+        <>
+          <BackLink fallback="/list" />
+          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight">Pantry</h1>
+          <p className="mt-1 text-[14px] text-muted">So the list only shows what you actually need to buy.</p>
+        </>
+      )}
       {error && <p className="mt-3 rounded-xl bg-accent-soft p-3 text-[14px] text-accent">{error}</p>}
 
-      <div className="mt-5 space-y-4">
+      <div className={embedded ? "space-y-4" : "mt-5 space-y-4"}>
         {review}
         {TIERS.map((t) => (
           <section key={t.id} className="card p-4">

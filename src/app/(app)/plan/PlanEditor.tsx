@@ -1,9 +1,11 @@
 "use client";
 
+import { useBackToClose } from "@/lib/use-back-to-close";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { Check, ChevronRight, Loader2, MoreHorizontal, Pencil, Search, Sparkles, Timer, Trash2, Utensils, X, Zap } from "lucide-react";
+import { Check, ChevronRight, Loader2, MoreHorizontal, Pencil, Repeat, Search, Sparkles, Timer, Trash2, Utensils, X, Zap } from "lucide-react";
 import { MealQuickEdit } from "@/components/MealQuickEdit";
+import { MealPeek } from "@/components/MealPeek";
 import type { Member } from "@/lib/types";
 import type { Plan, PlanMeal, PlanPageData, PlanSlot } from "@/lib/plan-data";
 import { addDays, dayLabel } from "@/lib/notifications";
@@ -17,6 +19,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
   const [slots, setSlots] = useState<PlanSlot[]>(plan.slots);
   const [picking, setPicking] = useState<number | null>(null);
   const [quickEdit, setQuickEdit] = useState<{ id: string; focus: boolean } | null>(null);
+  const [peek, setPeek] = useState<number | null>(null);
   const [logging, setLogging] = useState<PlanSlot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSave] = useTransition();
@@ -169,6 +172,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
                 onCook={(id) => apply([{ id: s.id, patch: { cook_member_id: id, ...(s.meal_id && id !== s.cook_member_id ? { meal_id: null, variation_id: null } : {}) } }])}
                 onBusy={() => apply([{ id: s.id, patch: { is_busy_night: !s.is_busy_night } }])}
                 onPick={() => setPicking(i)}
+                onPeek={() => setPeek(i)}
                 onVariation={(v) => apply([{ id: s.id, patch: { variation_id: v } }])}
                 onLeftoversOf={(id) => apply([{ id: s.id, patch: { leftovers_of_slot_id: id } }])}
                 onLog={() => setLogging(s)}
@@ -194,6 +198,16 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
         />
       )}
 
+      {peek !== null && slots[peek]?.meal_id && (
+        <MealPeek
+          mealId={slots[peek].meal_id!}
+          variationId={slots[peek].variation_id}
+          onClose={() => setPeek(null)}
+          onSwap={() => { const i = peek; setPeek(null); setPicking(i); }}
+          onLog={slots[peek].date <= data.today && data.logged[slots[peek].date]?.meal_id !== slots[peek].meal_id ? () => { const s = slots[peek]; setPeek(null); setLogging(s); } : undefined}
+        />
+      )}
+
       {quickEdit && (
         <MealQuickEdit mealId={quickEdit.id} focusIngredients={quickEdit.focus} onClose={() => setQuickEdit(null)} />
       )}
@@ -216,7 +230,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
 
 function DayRow({
   slot, index, slots, today, meal, mealById, cooks, reason, logged,
-  onType, onCook, onBusy, onPick, onVariation, onLeftoversOf, onLog, onQuickEdit,
+  onType, onCook, onBusy, onPick, onPeek, onVariation, onLeftoversOf, onLog, onQuickEdit,
 }: {
   slot: PlanSlot;
   index: number;
@@ -231,6 +245,8 @@ function DayRow({
   onCook: (id: string) => void;
   onBusy: () => void;
   onPick: () => void;
+  /** Open the meal sheet for this night's meal. */
+  onPeek: () => void;
   onVariation: (id: string) => void;
   onLeftoversOf: (id: string | null) => void;
   onLog: () => void;
@@ -291,20 +307,23 @@ function DayRow({
         {slot.slot_type === "cook" && (
           <>
             <div className="mt-2 flex items-center gap-1">
-              <button onClick={onPick} className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left" aria-label={meal ? `Change ${meal.name}` : "Choose a meal"}>
-                {meal ? (
-                  <span className="min-w-0">
+              {meal ? (
+                <>
+                  <button onClick={onPeek} className="min-w-0 flex-1 text-left" aria-label={`View ${meal.name}`}>
                     <span className="block truncate text-[16px] font-semibold">{meal.name}</span>
                     {reason && <span className="block truncate text-[12px] text-muted">{reason}</span>}
-                  </span>
-                ) : (
+                  </button>
+                  <button onClick={onPick} className="shrink-0 rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink" aria-label={`Swap ${meal.name}`}>
+                    <Repeat className="size-4" />
+                  </button>
+                  <button onClick={() => onQuickEdit(false)} className="shrink-0 rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink" aria-label={`Edit ${meal.name}`}>
+                    <Pencil className="size-4" />
+                  </button>
+                </>
+              ) : (
+                <button onClick={onPick} className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left" aria-label="Choose a meal">
                   <span className="text-[15px] text-muted">{past ? "Nothing planned" : "Choose a meal"}</span>
-                )}
-                <ChevronRight className="size-4 shrink-0 text-muted" />
-              </button>
-              {meal && (
-                <button onClick={() => onQuickEdit(false)} className="shrink-0 rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink" aria-label={`Edit ${meal.name}`}>
-                  <Pencil className="size-4" />
+                  <ChevronRight className="size-4 shrink-0 text-muted" />
                 </button>
               )}
             </div>
@@ -334,7 +353,7 @@ function DayRow({
                 ) : (
                   <button className="btn-ghost px-3 py-1 text-[13px]" onClick={onLog}><Utensils className="size-3.5" /> We had this</button>
                 )}
-                <Link href={`/library/${meal.id}`} className="text-[13px] text-muted underline">Meal</Link>
+                <button onClick={onPeek} className="text-[13px] text-muted underline">View meal</button>
               </div>
             )}
           </>
@@ -382,6 +401,7 @@ function MealPicker({
   onChoose: (mealId: string | null) => void;
   onClose: () => void;
 }) {
+  useBackToClose(onClose);
   const [q, setQ] = useState("");
   const byId = new Map(meals.map((m) => [m.id, m]));
   const rankedById = new Map(ranked.map((r) => [r.meal_id, r]));

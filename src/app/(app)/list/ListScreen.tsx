@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackToClose } from "@/lib/use-back-to-close";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -11,6 +12,8 @@ import { fillFromLinks } from "../library/actions";
 import { addItem, alwaysHave, answerCheck, buildShopping, ensureAdhocList, finishList, haveSome, removeItem, setChecked } from "./actions";
 import { formatAmount, remainingLabel } from "@/lib/shopping";
 import { MealQuickEdit } from "@/components/MealQuickEdit";
+import { MealPeek } from "@/components/MealPeek";
+import { PantrySheet } from "./PantrySheet";
 
 const SECTION_LABEL = Object.fromEntries(SECTIONS.map((s) => [s.id, s.label]));
 const SECTION_ORDER = new Map<string, number>(SECTIONS.map((s, i) => [s.id, i]));
@@ -89,6 +92,8 @@ export function ListScreen({ data }: { data: ListPageData }) {
   const [building, startBuild] = useTransition();
   const [missingOverride, setMissing] = useState<{ meal_id: string; name: string }[] | null>(null);
   const [quickEdit, setQuickEdit] = useState<string | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
+  const [pantryOpen, setPantryOpen] = useState(false);
   const missing = missingOverride ?? plan?.missing ?? [];
   const [error, setError] = useState<string | null>(null);
 
@@ -149,9 +154,9 @@ export function ListScreen({ data }: { data: ListPageData }) {
     <div className="mx-auto max-w-2xl">
       <div className="flex items-end justify-between gap-3">
         <h1 className="font-display text-3xl font-semibold tracking-tight">Shopping</h1>
-        <Link href="/list/pantry" prefetch className="btn-ghost px-3 py-1.5 text-[14px]">
+        <button onClick={() => setPantryOpen(true)} className="btn-ghost px-3 py-1.5 text-[14px]">
           <Package className="size-4" /> Pantry
-        </Link>
+        </button>
       </div>
 
       {planOptions.length > 1 && (
@@ -216,6 +221,8 @@ export function ListScreen({ data }: { data: ListPageData }) {
           onSome={(i) => (i.need_amount !== null ? setSomeFor(i) : saveSome(i, null))}
         />
       )}
+      {peek && <MealPeek mealId={peek} onClose={() => setPeek(null)} />}
+      {pantryOpen && <PantrySheet onClose={() => setPantryOpen(false)} />}
       {quickEdit && (
         <MealQuickEdit
           mealId={quickEdit}
@@ -256,12 +263,13 @@ export function ListScreen({ data }: { data: ListPageData }) {
         onRemove={(i) => { patchItem(i.id, null); removeItem(i.id); }}
         onAlways={(i) => { patchItem(i.id, null); alwaysHave(i.id); }}
         onSome={(i) => (i.need_amount !== null ? setSomeFor(i) : saveSome(i, null))}
+        onViewMeal={setPeek}
         onFinish={(l) => void finishList(l.id)}
       />
 
       {assumed.length > 0 && planLists.length > 0 && (
         <p className="mt-6 text-[13px] text-muted">
-          Not listed because you always have them: {assumed.join(", ")}. <Link href="/list/pantry" className="underline">Change</Link>
+          Not listed because you always have them: {assumed.join(", ")}. <button onClick={() => setPantryOpen(true)} className="underline">Change</button>
         </p>
       )}
     </div>
@@ -304,7 +312,7 @@ function PantryCheck({ items, onAnswer, onSome }: { items: ShopItem[]; onAnswer:
 }
 
 function ItemList({
-  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onFinish,
+  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onViewMeal, onFinish,
 }: {
   list: ShopList | null;
   mealNames: Record<string, string>;
@@ -313,6 +321,7 @@ function ItemList({
   onRemove: (i: ShopItem) => void;
   onAlways: (i: ShopItem) => void;
   onSome: (i: ShopItem) => void;
+  onViewMeal: (mealId: string) => void;
   onFinish: (l: ShopList) => void;
 }) {
   const [text, setText] = useState("");
@@ -368,6 +377,11 @@ function ItemList({
           <button className="w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2" onClick={() => { setMenu(null); onSome(i); }}>
             We have some…
           </button>
+          {i.meal_ids.filter((id) => mealNames[id]).map((id) => (
+            <button key={id} className="w-full truncate rounded-lg px-3 py-2 text-left text-muted hover:bg-surface-2" onClick={() => { setMenu(null); onViewMeal(id); }}>
+              View {mealNames[id]}
+            </button>
+          ))}
           <button className="w-full rounded-lg px-3 py-2 text-left text-accent hover:bg-surface-2" onClick={() => { setMenu(null); onRemove(i); }}>
             Remove
           </button>
@@ -421,6 +435,7 @@ const UNIT_LABEL: Record<string, string> = { g: "g", ml: "ml", count: "" };
 
 /** "How much do you have?" with quick fractions of what the plan needs. */
 function HaveSomeSheet({ item, onSave, onClose }: { item: ShopItem; onSave: (amount: number | null) => void; onClose: () => void }) {
+  useBackToClose(onClose);
   const need = Number(item.need_amount);
   const unit = item.need_unit ?? "count";
   const [value, setValue] = useState(item.have_amount !== null ? String(item.have_amount) : "");

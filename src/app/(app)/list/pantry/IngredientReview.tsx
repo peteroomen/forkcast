@@ -5,17 +5,13 @@ import { Check, Loader2, Plus, RefreshCw } from "lucide-react";
 import { SECTIONS } from "@/lib/sections";
 import { confirmIngredient, relinkIngredients } from "../actions";
 
-export interface ReviewGroup {
-  key: string;
-  names: string[];
-  meals: string[];
-  guess: { id: string; name: string; section: string } | null;
-}
+export type { ReviewGroup } from "@/lib/pantry-data";
+import type { ReviewGroup } from "@/lib/pantry-data";
 
 type Dict = { id: string; name: string; section: string }[];
 
 /** Ingredients the matcher couldn't place (or only guessed): settle them once, for every meal. */
-export function IngredientReview({ groups, dictionary }: { groups: ReviewGroup[]; dictionary: Dict }) {
+export function IngredientReview({ groups, dictionary, onChanged }: { groups: ReviewGroup[]; dictionary: Dict; onChanged?: () => void }) {
   const [pending, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
 
@@ -24,6 +20,7 @@ export function IngredientReview({ groups, dictionary }: { groups: ReviewGroup[]
     start(async () => {
       const r = await relinkIngredients();
       setNote(`Linked ${r.linked} automatically${r.review ? `, ${r.review} to check` : ""}${r.unmatched ? `, ${r.unmatched} not recognised` : ""}.`);
+      onChanged?.();
     });
   }
 
@@ -46,7 +43,7 @@ export function IngredientReview({ groups, dictionary }: { groups: ReviewGroup[]
       ) : (
         <ul className="mt-3 divide-y divide-line">
           {groups.map((g) => (
-            <ReviewRow key={g.key} group={g} dictionary={dictionary} />
+            <ReviewRow key={g.key} group={g} dictionary={dictionary} onChanged={onChanged} />
           ))}
         </ul>
       )}
@@ -54,7 +51,7 @@ export function IngredientReview({ groups, dictionary }: { groups: ReviewGroup[]
   );
 }
 
-function ReviewRow({ group, dictionary }: { group: ReviewGroup; dictionary: Dict }) {
+function ReviewRow({ group, dictionary, onChanged }: { group: ReviewGroup; dictionary: Dict; onChanged?: () => void }) {
   const [mode, setMode] = useState<"idle" | "pick" | "new">("idle");
   const [pick, setPick] = useState("");
   const [newName, setNewName] = useState(group.names[0]);
@@ -69,6 +66,7 @@ function ReviewRow({ group, dictionary }: { group: ReviewGroup; dictionary: Dict
       // On success the page comes back refreshed with the action's response.
       const res = await confirmIngredient(group.names, target);
       if (!res.ok) setError(res.error);
+      else onChanged?.();
     });
   }
   const picked = dictionary.find((d) => d.name.toLowerCase() === pick.trim().toLowerCase());

@@ -1,5 +1,6 @@
 "use client";
 
+import { useBackToClose } from "@/lib/use-back-to-close";
 import { useState, useTransition } from "react";
 import { X } from "lucide-react";
 import type { Meal, Member, Variation } from "@/lib/types";
@@ -28,6 +29,7 @@ export function LogDinner({
   defaultCookId: string | null;
   onClose: () => void;
 }) {
+  useBackToClose(onClose);
   const [date, setDate] = useState(defaultDate ?? todayNZ());
   const [variationId, setVariationId] = useState(defaultVariationId);
   const [cookId, setCookId] = useState<string | null>(defaultCookId);
