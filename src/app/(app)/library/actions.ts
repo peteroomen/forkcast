@@ -308,3 +308,90 @@ export async function deleteLog(id: string, mealId: string) {
   revalidatePath("/library");
   revalidatePath(`/library/${mealId}`);
 }
+
+// ---------- quick edit (the sheet over the plan, list or meal page) ----------
+
+export interface QuickEditData {
+  id: string;
+  name: string;
+  target_interval_days: number | null;
+  effort: "quick" | "medium" | "project";
+  prep_note: string | null;
+  cook_ids: string[];
+  /** Ingredients shared by every version of the meal, as editable lines. */
+  ingredients: { text: string; section: string; optional: boolean }[];
+  variationCount: number;
+  members: { id: string; name: string; colour: string | null; is_cook: boolean }[];
+  dictionary: import("@/lib/normalise").DictEntry[];
+}
+
+/** Everything the quick-edit sheet needs, in one round trip. */
+export async function getMealForEdit(id: string): Promise<QuickEditData | null> {
+  const { supabase, household, members } = await requireHousehold();
+  const [meal, ings, cooks, vars, dictionary] = await Promise.all([
+    supabase.from("meals").select("id, name, target_interval_days, effort, prep_note").eq("id", id).maybeSingle(),
+    supabase.from("meal_ingredients").select("name, quantity, unit, note, section, optional").eq("meal_id", id).is("variation_id", null).order("sort_order"),
+    supabase.from("meal_cooks").select("member_id").eq("meal_id", id),
+    supabase.from("meal_variations").select("id", { count: "exact", head: true }).eq("meal_id", id).eq("archived", false),
+    getDictionary(supabase, household.id),
+  ]);
+  if (!meal.data) return null;
+  const { formatIngredient } = await import("@/lib/ingredients");
+  return {
+    ...meal.data,
+    cook_ids: (cooks.data ?? []).map((c) => c.member_id),
+    ingredients: (ings.data ?? []).map((i) => ({
+      text: formatIngredient({ ...i, quantity: i.quantity === null ? null : Number(i.quantity) }),
+      section: i.section,
+      optional: i.optional,
+    })),
+    variationCount: vars.count ?? 0,
+    members: members.map((m) => ({ id: m.id, name: m.name, colour: m.colour, is_cook: m.is_cook })),
+    dictionary,
+  };
+}
+
+const QuickInput = z.object({
+  id: z.string().uuid(),
+  target_interval_days: z.number().int().positive().nullable(),
+  effort: z.enum(["quick", "medium", "project"]),
+  prep_note: nullableText,
+  cook_ids: z.array(z.string().uuid()),
+  ingredients: z.array(IngredientInput),
+});
+
+/**
+ * Save what the quick-edit sheet edits. Permanent: it changes the meal
+ * everywhere. Only the shared ingredients are replaced; variations are untouched.
+ */
+export async function quickSaveMeal(input: z.input<typeof QuickInput>): Promise<{ ok: true } | { ok: false; error: string }> {
+  const parsed = QuickInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form" };
+  const { supabase, household } = await requireHousehold();
+  const { id, cook_ids, ingredients, ...fields } = parsed.data;
+  const household_id = household.id;
+
+  const index = buildIndex(await getDictionary(supabase, household_id));
+  const rows = ingredientRows(ingredients, { household_id, meal_id: id, variation_id: null }, index);
+
+  const [mealRes] = await Promise.all([
+    supabase.from("meals").update({ ...fields, ...(rows.length ? { needs_recipe: false } : {}) }).eq("id", id),
+    (async () => {
+      await supabase.from("meal_cooks").delete().eq("meal_id", id);
+      if (cook_ids.length) await supabase.from("meal_cooks").insert(cook_ids.map((member_id) => ({ household_id, meal_id: id, member_id })));
+    })(),
+  ]);
+  if (mealRes.error) return { ok: false, error: mealRes.error.message };
+
+  await supabase.from("meal_ingredients").delete().eq("meal_id", id).is("variation_id", null);
+  if (rows.length) {
+    const { error } = await supabase.from("meal_ingredients").insert(rows);
+    if (error) return { ok: false, error: error.message };
+  }
+
+  revalidatePath("/plan");
+  revalidatePath("/list");
+  revalidatePath("/library");
+  revalidatePath(`/library/${id}`);
+  return { ok: true };
+}

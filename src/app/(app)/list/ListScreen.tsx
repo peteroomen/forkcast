@@ -10,6 +10,7 @@ import { addDays, dayLabel } from "@/lib/notifications";
 import { fillFromLinks } from "../library/actions";
 import { addItem, alwaysHave, answerCheck, buildShopping, ensureAdhocList, finishList, haveSome, removeItem, setChecked } from "./actions";
 import { formatAmount, remainingLabel } from "@/lib/shopping";
+import { MealQuickEdit } from "@/components/MealQuickEdit";
 
 const SECTION_LABEL = Object.fromEntries(SECTIONS.map((s) => [s.id, s.label]));
 const SECTION_ORDER = new Map<string, number>(SECTIONS.map((s, i) => [s.id, i]));
@@ -87,6 +88,7 @@ export function ListScreen({ data }: { data: ListPageData }) {
 
   const [building, startBuild] = useTransition();
   const [missingOverride, setMissing] = useState<{ meal_id: string; name: string }[] | null>(null);
+  const [quickEdit, setQuickEdit] = useState<string | null>(null);
   const missing = missingOverride ?? plan?.missing ?? [];
   const [error, setError] = useState<string | null>(null);
 
@@ -195,11 +197,11 @@ export function ListScreen({ data }: { data: ListPageData }) {
             {missing.map((m, i) => (
               <span key={m.meal_id}>
                 {i > 0 && ", "}
-                <Link className="underline" href={`/library/${m.meal_id}/edit`}>{m.name}</Link>
+                <button className="underline" onClick={() => setQuickEdit(m.meal_id)}>{m.name}</button>
               </span>
             ))}
           </p>
-          <p className="mt-1 text-[13px]">Add them (or add items by hand below), then tap Update.</p>
+          <p className="mt-1 text-[13px]">Tap a meal to add its ingredients; the list updates when you save.</p>
           <button className="btn-ghost mt-2 w-full border-warn/40 py-2 text-[14px]" onClick={fetchLinks} disabled={building}>
             {building ? <Loader2 className="size-4 animate-spin" /> : null} Get ingredients from recipe links
           </button>
@@ -212,6 +214,19 @@ export function ListScreen({ data }: { data: ListPageData }) {
           items={checks}
           onAnswer={(id, have) => { patchItem(id, { needs_check: false, have }); answerCheck(id, have); }}
           onSome={(i) => (i.need_amount !== null ? setSomeFor(i) : saveSome(i, null))}
+        />
+      )}
+      {quickEdit && (
+        <MealQuickEdit
+          mealId={quickEdit}
+          focusIngredients
+          onClose={() => setQuickEdit(null)}
+          // Saving changes the meal; rebuild this plan's list so it shows up here.
+          onSaved={async () => {
+            if (!planId) return;
+            const res = await buildShopping(planId);
+            if (res.ok) setMissing(res.missing ?? []);
+          }}
         />
       )}
       {someFor && <HaveSomeSheet item={someFor} onSave={(amount) => saveSome(someFor, amount)} onClose={() => setSomeFor(null)} />}

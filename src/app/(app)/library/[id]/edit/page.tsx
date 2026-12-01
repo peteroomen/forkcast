@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
 import { getMeal, requireHousehold } from "@/lib/data";
+import { getDictionary } from "@/lib/dictionary";
 import { toEditable } from "@/lib/ingredients";
 import { MealForm } from "../../MealForm";
 import type { MealInputT } from "../../actions";
 
 export default async function EditMealPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [{ members }, detail] = await Promise.all([requireHousehold(), getMeal(id)]);
+  const [{ members, household, supabase }, detail] = await Promise.all([requireHousehold(), getMeal(id)]);
+  const dictionary = await getDictionary(supabase, household.id);
   if (!detail) notFound();
   const { meal, variations, ingredients, cook_ids } = detail;
 
@@ -43,5 +45,5 @@ export default async function EditMealPage({ params }: { params: Promise<{ id: s
       ingredients: ingredients.filter((i) => i.variation_id === v.id).map(toEditable),
     })),
   };
-  return <MealForm initial={initial} members={members} />;
+  return <MealForm initial={initial} members={members} dictionary={dictionary} />;
 }

@@ -2,29 +2,25 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { Archive, ArrowLeft, BookOpen, Brain, ClipboardPaste, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
+import { Archive, ArrowLeft, BookOpen, Brain, Link2, Loader2, Plus, Trash2 } from "lucide-react";
 import type { Member } from "@/lib/types";
 import { PROTEINS } from "@/lib/types";
-import { SECTIONS } from "@/lib/sections";
 import { FREQUENCIES } from "@/lib/rotation";
-import { fromText, type EditableIngredient } from "@/lib/ingredients";
+import { IngredientEditor, newKey as k, toRows, type Row } from "@/components/IngredientRows";
+import type { DictEntry } from "@/lib/normalise";
 import { PROTEIN_LABEL } from "@/components/bits";
 import { archiveMeal, importFromUrl, saveMeal, type MealInputT } from "./actions";
 
-type Row = EditableIngredient & { key: string; auto: boolean };
 type VariationState = { key: string; id?: string; name: string; notes: string; method: string; ingredients: Row[] };
 
-let keySeq = 0;
-const k = () => `k${++keySeq}`;
-const toRows = (list: { text: string; section?: string; optional?: boolean }[]): Row[] =>
-  list.map((i) => ({ text: i.text, section: i.section ?? "other", optional: i.optional ?? false, key: k(), auto: false }));
 
 export function MealForm({
-  initial, members, startWithImport = false,
+  initial, members, startWithImport = false, dictionary,
 }: {
   initial: MealInputT;
   members: Member[];
   startWithImport?: boolean;
+  dictionary?: DictEntry[];
 }) {
   const [m, setM] = useState(() => ({
     ...initial,
@@ -253,7 +249,7 @@ export function MealForm({
           title="Ingredients"
           hint={variations.length ? "These are shared by every version. Each variation adds its own below." : "One per line, e.g. “500g beef mince”. Section is guessed for the shopping list."}
         >
-          <IngredientEditor rows={rows} onChange={setRows} />
+          <IngredientEditor rows={rows} onChange={setRows} dictionary={dictionary} />
         </Section>
 
         <Section title="Variations" hint="Different takes on the same meal (e.g. Moroccan / Indian / Mexican). They share the rotation but keep their own ingredients and ratings.">
@@ -277,6 +273,7 @@ export function MealForm({
               <div className="mt-3">
                 <span className="label">Extra ingredients</span>
                 <IngredientEditor
+                  dictionary={dictionary}
                   rows={v.ingredients}
                   onChange={(next) => setVariations((vs) => vs.map((x, i) => (i === idx ? { ...x, ingredients: next } : x)))}
                 />
@@ -379,82 +376,5 @@ function Toggle({ on, onChange, title, sub }: { on: boolean; onChange: (v: boole
         <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${on ? "left-[18px]" : "left-0.5"}`} />
       </span>
     </button>
-  );
-}
-
-function IngredientEditor({ rows, onChange }: { rows: Row[]; onChange: (rows: Row[]) => void }) {
-  const [pasting, setPasting] = useState(false);
-  const [paste, setPaste] = useState("");
-
-  const update = (key: string, patch: Partial<Row>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  const add = () => onChange([...rows, { key: k(), text: "", section: "other", optional: false, auto: true }]);
-
-  function addPasted() {
-    const lines = paste.split(/\n/).map((l) => l.trim()).filter(Boolean);
-    onChange([...rows.filter((r) => r.text.trim()), ...lines.map((l) => ({ ...fromText(l), key: k(), auto: false }))]);
-    setPaste("");
-    setPasting(false);
-  }
-
-  return (
-    <div className="space-y-2">
-      {rows.map((r) => (
-        <div key={r.key} className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:flex-nowrap">
-          <input
-            className="input min-w-0 flex-1 basis-[calc(100%-2.5rem)] py-2 sm:basis-auto"
-            value={r.text}
-            placeholder="e.g. 2 cloves garlic, crushed"
-            onChange={(e) => update(r.key, { text: e.target.value })}
-            onBlur={(e) => {
-              if (r.auto && e.target.value.trim()) update(r.key, { section: fromText(e.target.value).section, auto: false });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (r.auto && r.text.trim()) update(r.key, { section: fromText(r.text).section, auto: false });
-                add();
-              }
-            }}
-            autoFocus={r.auto && !r.text}
-          />
-          <select
-            className="order-last -mt-0.5 ml-2 shrink-0 bg-transparent text-[12px] text-muted sm:order-none sm:m-0 sm:w-[8.5rem] sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:px-2 sm:py-2 sm:text-[13px]"
-            value={r.section}
-            onChange={(e) => update(r.key, { section: e.target.value, auto: false })}
-            aria-label="Shopping section"
-          >
-            {SECTIONS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-          <button className="p-1.5 text-muted hover:text-accent" onClick={() => onChange(rows.filter((x) => x.key !== r.key))} aria-label="Remove ingredient">
-            <X className="size-4" />
-          </button>
-        </div>
-      ))}
-
-      {pasting ? (
-        <div className="space-y-2">
-          <textarea
-            className="input min-h-32 font-mono text-[13px]"
-            placeholder={"Paste a list, one per line:\n500g beef mince\n1 onion, diced\n2 cloves garlic"}
-            value={paste}
-            onChange={(e) => setPaste(e.target.value)}
-            autoFocus
-          />
-          <div className="flex gap-2">
-            <button className="btn-primary flex-1 py-2" onClick={addPasted} disabled={!paste.trim()}>Add these</button>
-            <button className="btn-ghost py-2" onClick={() => setPasting(false)}>Cancel</button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex gap-2">
-          <button className="btn-ghost flex-1 py-2 text-[14px]" onClick={add}>
-            <Plus className="size-4" /> Ingredient
-          </button>
-          <button className="btn-ghost flex-1 py-2 text-[14px]" onClick={() => setPasting(true)}>
-            <ClipboardPaste className="size-4" /> Paste a list
-          </button>
-        </div>
-      )}
-    </div>
   );
 }

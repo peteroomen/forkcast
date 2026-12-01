@@ -13,11 +13,13 @@ import { agoLabel, dueInfo, frequencyLabel } from "@/lib/rotation";
 import { CookDots, DueBadge, EffortTag, PROTEIN_LABEL } from "@/components/bits";
 import { deleteLog, fillFromLinks } from "../actions";
 import { LogDinner } from "./LogDinner";
+import { MealQuickEdit } from "@/components/MealQuickEdit";
 
 const RATING = { 1: "👍", 0: "😐", [-1]: "👎" } as Record<number, string>;
 
 export function MealView({ detail, members, householdServings }: { detail: MealDetail; members: Member[]; householdServings: number }) {
   const { meal, variations, ingredients, cook_ids, stats, log } = detail;
+  const [quickEdit, setQuickEdit] = useState(false);
   const [variationId, setVariationId] = useState<string | null>(variations[0]?.id ?? null);
   const [scaled, setScaled] = useState(true);
   const [logging, setLogging] = useState(false);
@@ -124,7 +126,7 @@ export function MealView({ detail, members, householdServings }: { detail: MealD
               <FetchFromLink mealId={meal.id} />
             ) : (
               <p className="mt-2 text-[14px] text-muted">
-                No ingredients yet. <Link className="text-brand underline" href={`/library/${meal.id}/edit`}>Add them</Link> so this can go on the shopping list.
+                No ingredients yet. <button className="text-brand underline" onClick={() => setQuickEdit(true)}>Add them</button> so this can go on the shopping list.
               </p>
             )
           ) : (
@@ -206,6 +208,7 @@ export function MealView({ detail, members, householdServings }: { detail: MealD
         )}
       </section>
 
+      {quickEdit && <MealQuickEdit mealId={meal.id} focusIngredients onClose={() => setQuickEdit(false)} />}
       {logging && (
         <LogDinner
           meal={meal}

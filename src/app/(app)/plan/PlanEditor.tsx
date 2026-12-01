@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { Check, ChevronRight, Loader2, MoreHorizontal, Search, Sparkles, Timer, Trash2, Utensils, X, Zap } from "lucide-react";
+import { Check, ChevronRight, Loader2, MoreHorizontal, Pencil, Search, Sparkles, Timer, Trash2, Utensils, X, Zap } from "lucide-react";
+import { MealQuickEdit } from "@/components/MealQuickEdit";
 import type { Member } from "@/lib/types";
 import type { Plan, PlanMeal, PlanPageData, PlanSlot } from "@/lib/plan-data";
 import { addDays, dayLabel } from "@/lib/notifications";
@@ -15,6 +16,7 @@ const TYPE_LABEL: Record<SlotType, string> = { cook: "Cook", leftovers: "Leftove
 export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPageData; members: Member[] }) {
   const [slots, setSlots] = useState<PlanSlot[]>(plan.slots);
   const [picking, setPicking] = useState<number | null>(null);
+  const [quickEdit, setQuickEdit] = useState<{ id: string; focus: boolean } | null>(null);
   const [logging, setLogging] = useState<PlanSlot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSave] = useTransition();
@@ -170,6 +172,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
                 onVariation={(v) => apply([{ id: s.id, patch: { variation_id: v } }])}
                 onLeftoversOf={(id) => apply([{ id: s.id, patch: { leftovers_of_slot_id: id } }])}
                 onLog={() => setLogging(s)}
+                onQuickEdit={(focus) => s.meal_id && setQuickEdit({ id: s.meal_id, focus })}
               />
             </li>
           );
@@ -191,6 +194,10 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
         />
       )}
 
+      {quickEdit && (
+        <MealQuickEdit mealId={quickEdit.id} focusIngredients={quickEdit.focus} onClose={() => setQuickEdit(null)} />
+      )}
+
       {logging?.meal_id && mealById.get(logging.meal_id) && (
         <LogDinner
           meal={mealById.get(logging.meal_id)!}
@@ -209,7 +216,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
 
 function DayRow({
   slot, index, slots, today, meal, mealById, cooks, reason, logged,
-  onType, onCook, onBusy, onPick, onVariation, onLeftoversOf, onLog,
+  onType, onCook, onBusy, onPick, onVariation, onLeftoversOf, onLog, onQuickEdit,
 }: {
   slot: PlanSlot;
   index: number;
@@ -227,6 +234,8 @@ function DayRow({
   onVariation: (id: string) => void;
   onLeftoversOf: (id: string | null) => void;
   onLog: () => void;
+  /** Open the quick-edit sheet; [focus] starts with an empty ingredient line. */
+  onQuickEdit: (focus: boolean) => void;
 }) {
   const isToday = slot.date === today;
   const past = slot.date < today;
@@ -281,17 +290,24 @@ function DayRow({
 
         {slot.slot_type === "cook" && (
           <>
-            <button onClick={onPick} className="mt-2 flex w-full items-center justify-between gap-2 text-left">
-              {meal ? (
-                <span className="min-w-0">
-                  <span className="block truncate text-[16px] font-semibold">{meal.name}</span>
-                  {reason && <span className="block truncate text-[12px] text-muted">{reason}</span>}
-                </span>
-              ) : (
-                <span className="text-[15px] text-muted">{past ? "Nothing planned" : "Choose a meal"}</span>
+            <div className="mt-2 flex items-center gap-1">
+              <button onClick={onPick} className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left" aria-label={meal ? `Change ${meal.name}` : "Choose a meal"}>
+                {meal ? (
+                  <span className="min-w-0">
+                    <span className="block truncate text-[16px] font-semibold">{meal.name}</span>
+                    {reason && <span className="block truncate text-[12px] text-muted">{reason}</span>}
+                  </span>
+                ) : (
+                  <span className="text-[15px] text-muted">{past ? "Nothing planned" : "Choose a meal"}</span>
+                )}
+                <ChevronRight className="size-4 shrink-0 text-muted" />
+              </button>
+              {meal && (
+                <button onClick={() => onQuickEdit(false)} className="shrink-0 rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink" aria-label={`Edit ${meal.name}`}>
+                  <Pencil className="size-4" />
+                </button>
               )}
-              <ChevronRight className="size-4 shrink-0 text-muted" />
-            </button>
+            </div>
             {meal && meal.variations.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {meal.variations.map((v) => (
@@ -302,9 +318,9 @@ function DayRow({
               </div>
             )}
             {meal && !meal.has_ingredients && !past && (
-              <Link href={`/library/${meal.id}/edit`} className="mt-1.5 block text-[12px] text-warn underline">
+              <button onClick={() => onQuickEdit(true)} className="mt-1.5 block text-left text-[12px] text-warn underline">
                 No ingredients yet: add them so this reaches the shopping list
-              </Link>
+              </button>
             )}
             {meal?.prep_note && !past && (
               <p className="mt-1.5 flex items-center gap-1 text-[12px] text-warn">

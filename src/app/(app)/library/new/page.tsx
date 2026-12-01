@@ -1,11 +1,13 @@
 import { requireHousehold } from "@/lib/data";
+import { getDictionary } from "@/lib/dictionary";
 import { MealForm } from "../MealForm";
 import type { MealInputT } from "../actions";
 
 export const metadata = { title: "Add a meal · Forkcast" };
 
 export default async function NewMealPage({ searchParams }: { searchParams: Promise<{ import?: string }> }) {
-  const [{ members, household }, sp] = await Promise.all([requireHousehold(), searchParams]);
+  const [{ members, household, supabase }, sp] = await Promise.all([requireHousehold(), searchParams]);
+  const dictionary = await getDictionary(supabase, household.id);
   const blank: MealInputT = {
     name: "",
     kind: "head",
@@ -24,5 +26,5 @@ export default async function NewMealPage({ searchParams }: { searchParams: Prom
     ingredients: [],
     variations: [],
   };
-  return <MealForm initial={blank} members={members} startWithImport={sp.import === "1"} />;
+  return <MealForm initial={blank} members={members} startWithImport={sp.import === "1"} dictionary={dictionary} />;
 }
