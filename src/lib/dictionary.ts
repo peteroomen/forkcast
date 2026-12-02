@@ -8,7 +8,7 @@ type Db = Awaited<ReturnType<typeof requireHousehold>>["supabase"];
 export async function getDictionary(supabase: Db, householdId: string): Promise<DictEntry[]> {
   const { data } = await supabase
     .from("ingredients")
-    .select("id, name, section, buy_as, aliases, shelf_life_days")
+    .select("id, name, section, buy_as, aliases, shelf_life_days, shop")
     .eq("household_id", householdId);
   return (data ?? []) as DictEntry[];
 }

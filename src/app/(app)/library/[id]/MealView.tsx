@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { KindBadge, METHOD_LABEL } from "@/components/MealKind";
 import { useMemo, useState, useTransition } from "react";
 import {
-  ArrowLeft, BookOpen, Brain, Download, Loader2, CalendarCheck, ExternalLink, Pencil, Repeat, Snowflake, Sprout, Timer, Trash2, Users,
+  ArrowLeft, Download, Loader2, CalendarCheck, ExternalLink, Pencil, Repeat, Snowflake, Sprout, Timer, Trash2, Users,
 } from "lucide-react";
 import type { MealDetail } from "@/lib/data";
 import type { Ingredient, Member } from "@/lib/types";
@@ -48,15 +49,7 @@ export function MealView({ detail, members, householdServings }: { detail: MealD
 
       <header className="mt-3">
         <div className="flex items-center gap-2 text-[13px] font-medium">
-          {meal.kind === "recipe" ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-0.5 text-accent">
-              <BookOpen className="size-3.5" /> Recipe
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-brand">
-              <Brain className="size-3.5" /> From my head
-            </span>
-          )}
+          <KindBadge kind={meal.kind} />
           {meal.course !== "main" && <span className="rounded-full bg-surface-2 px-2.5 py-0.5 capitalize text-muted">{meal.course}</span>}
         </div>
         <h1 className="mt-2 font-display text-[32px] leading-tight font-semibold tracking-tight">{meal.name}</h1>
@@ -144,7 +137,7 @@ export function MealView({ detail, members, householdServings }: { detail: MealD
           )}
           {method && (
             <div>
-              <h2 className="font-display text-xl font-semibold">Method</h2>
+              <h2 className="font-display text-xl font-semibold">{METHOD_LABEL[meal.kind]}</h2>
               <p className="mt-2 text-[15px] leading-relaxed whitespace-pre-line">{method}</p>
             </div>
           )}

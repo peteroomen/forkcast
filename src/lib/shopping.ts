@@ -9,7 +9,7 @@
 import { formatQuantity, formatUnit, nzName, scaleQuantity } from "./ingredients";
 import { SECTIONS } from "./sections";
 import { addDays } from "./notifications";
-import { buildIndex, matchIngredient, normName, type DictEntry } from "./normalise";
+import { buildIndex, matchExact, matchIngredient, normName, type DictEntry } from "./normalise";
 
 export { normName };
 
@@ -21,7 +21,7 @@ export interface ShopSlot {
   variation_id: string | null;
   leftovers_of_slot_id: string | null;
 }
-export interface ShopMeal { id: string; name: string; servings: number | null }
+export interface ShopMeal { id: string; name: string; servings: number | null; kind?: string }
 export interface ShopIngredient {
   meal_id: string;
   variation_id: string | null;
@@ -50,6 +50,8 @@ export interface BuiltItem {
   /** The amount needed in one unit (g, ml, or a count/tin/pack), when there is one. */
   need_amount: number | null;
   need_unit: string | null;
+  /** Which shop it's bought at. */
+  shop: string;
 }
 
 export interface BuiltLists {
@@ -147,8 +149,9 @@ export function buildLists(input: {
   const index = buildIndex(dictionary);
   const dictById = new Map(dictionary.map((d) => [d.id, d]));
   const mealById = new Map(meals.map((m) => [m.id, m]));
-  const resolve = (name: string, quantity: number | null = null, unit: string | null = null, id?: string | null) =>
-    (id ? dictById.get(id) : undefined) ?? (dictionary.length ? matchIngredient(name, index, quantity, unit).entry : null);
+  const resolve = (name: string, quantity: number | null = null, unit: string | null = null, id?: string | null, exact = false) =>
+    (id ? dictById.get(id) : undefined) ??
+    (!dictionary.length ? null : exact ? matchExact(name, index).entry : matchIngredient(name, index, quantity, unit).entry);
   // Pantry items resolved to dictionary entries, so "Onion" covers "brown onion".
   const pantryResolved = pantry.map((p) => ({ ...p, entry: resolve(p.name) }));
   const findCover = (entry: DictEntry | null, name: string) =>
@@ -158,7 +161,7 @@ export function buildLists(input: {
 
   type Acc = {
     list: ListKind; name: string; section: string; meal_ids: Set<string>;
-    buy: DictEntry["buy_as"] | null; ingredient_id: string | null;
+    buy: DictEntry["buy_as"] | null; ingredient_id: string | null; shop: string;
     amounts: Map<Family, number>; unknown: boolean; optional: boolean; needs_check: boolean;
   };
   const acc = new Map<string, Acc>();
@@ -177,7 +180,7 @@ export function buildLists(input: {
     const batches = 1 + slots.filter((s) => s.slot_type === "leftovers" && s.leftovers_of_slot_id === slot.id).length;
 
     for (const ing of mine) {
-      const entry = resolve(ing.name, ing.quantity, ing.unit, ing.ingredient_id);
+      const entry = resolve(ing.name, ing.quantity, ing.unit, ing.ingredient_id, meal.kind === "ready");
       if (entry?.name === "Water") continue;
       const name = entry?.name ?? tidyName(ing.name);
       const section = entry?.section ?? ing.section;
@@ -195,7 +198,7 @@ export function buildLists(input: {
         const display = entry ? entry.name : cover?.tier === "usually" ? cover.name : name;
         a = {
           list, name: tidyName(display), section: entry?.section ?? cover?.section ?? section, buy: entry?.buy_as ?? null,
-          ingredient_id: entry?.id ?? null,
+          ingredient_id: entry?.id ?? null, shop: entry?.shop ?? "supermarket",
           meal_ids: new Set(), amounts: new Map(), unknown: false, optional: true, needs_check: cover?.tier === "usually",
         };
         acc.set(key, a);
@@ -218,6 +221,7 @@ export function buildLists(input: {
     const single = entries.length === 1 ? entries[0] : null;
     return {
       ingredient_id: a.ingredient_id,
+      shop: a.shop,
       need_amount: single ? (single[0] === "count" ? Math.max(1, Math.ceil(single[1] - 0.05)) : Math.round(single[1] * 100) / 100) : null,
       need_unit: single ? (single[0] === "mass" ? "g" : single[0] === "volume" ? "ml" : single[0]) : null,
       list: a.list,
@@ -236,6 +240,7 @@ export function buildLists(input: {
     items.push({
       list: "main", name: p.entry?.name ?? p.name, quantity: p.regular_quantity, section: p.entry?.section ?? p.section, source: "regular",
       meal_ids: [], needs_check: false, note: null, ingredient_id: p.entry?.id ?? null, need_amount: null, need_unit: null,
+      shop: p.entry?.shop ?? "supermarket",
     });
   }
 

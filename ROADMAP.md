@@ -83,17 +83,16 @@ all distance to Seoul). What was slow was the phone waiting on round trips:
   collapsible.
 - Swap a meal or add a forgotten item straight from the shopping list.
 
-## 4. Ready-made meals
+## 4. Ready-made meals and shops ✅ (done)
 
-A Costco meal or frozen pizza night is currently a "recipe" with one ingredient,
-which is awkward.
-
-- A **Ready-made** meal kind: a product to buy (and where: Costco, the supermarket,
-  the butcher), how many, and how long it keeps. No method, no ingredients form.
-- **Lists per shop**: Costco items on their own list (or tab), so the supermarket
-  list stays clean. This generalises: any item can have a preferred shop.
-- The planner treats ready-made meals as the quickest option for busy nights, and
-  can suggest "keep one in the freezer" as a fallback night.
+- **Ready-made** meal kind (oven or microwave: frozen pizza, the Costco lasagne).
+  Saved with no ingredients, the meal itself goes on the list. Its product names
+  are never guessed into ingredients, and they skip the "ingredients to check" review.
+- **Shops**: Supermarket (Pak'nSave and Countdown as one), Costco, Butcher and
+  Asian mart. Each dictionary item remembers its shop ("Buy at" in an item's menu),
+  and the list gets shop tabs when it spans more than one.
+- Still to do: the planner could favour ready-made meals on busy nights and suggest
+  keeping one in the freezer as a fallback.
 
 ## 5. Voice and Google Keep
 

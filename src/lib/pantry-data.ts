@@ -22,7 +22,7 @@ export async function getPantryData(): Promise<PantryData> {
     supabase.from("pantry_items").select("id, name, tier, section, regular_quantity").eq("household_id", household.id).order("name"),
     supabase
       .from("meal_ingredients")
-      .select("name, ingredient_id, match_status, meals(name, archived)")
+      .select("name, ingredient_id, match_status, meals(name, archived, kind)")
       .eq("household_id", household.id)
       .or("ingredient_id.is.null,match_status.eq.review"),
     supabase.from("ingredients").select("id, name, section").eq("household_id", household.id).order("name"),
@@ -33,8 +33,10 @@ export async function getPantryData(): Promise<PantryData> {
   // Group by the name as written, so fixing one fixes every meal that uses it.
   const groups = new Map<string, ReviewGroup>();
   for (const r of rowsRes.data ?? []) {
-    const meal = r.meals as unknown as { name: string; archived: boolean } | null;
+    const meal = r.meals as unknown as { name: string; archived: boolean; kind: string } | null;
     if (meal?.archived) continue;
+    // A ready-made meal's product ("Costco lasagne") doesn't need a dictionary entry.
+    if (meal?.kind === "ready" && !r.ingredient_id) continue;
     const key = r.name.toLowerCase();
     const g: ReviewGroup = groups.get(key) ?? { key, names: [], meals: [], guess: null };
     if (!g.names.includes(r.name)) g.names.push(r.name);

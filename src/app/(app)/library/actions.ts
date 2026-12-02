@@ -5,8 +5,9 @@ import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
 import { requireHousehold } from "@/lib/data";
 import { parseIngredient } from "@/lib/ingredients";
+import { guessSection } from "@/lib/sections";
 import { getDictionary } from "@/lib/dictionary";
-import { buildIndex, matchIngredient, type Index } from "@/lib/normalise";
+import { buildIndex, matchExact, matchIngredient, type Index } from "@/lib/normalise";
 import { importRecipeFromUrl, type ImportedRecipe } from "@/lib/recipe-import";
 
 const nullableText = z
@@ -23,7 +24,7 @@ const IngredientInput = z.object({
 const MealInput = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1, "Give the meal a name"),
-  kind: z.enum(["head", "recipe"]),
+  kind: z.enum(["head", "recipe", "ready"]),
   course: z.enum(["main", "side", "dessert"]),
   description: nullableText,
   notes: nullableText,
@@ -69,13 +70,15 @@ function ingredientRows(
   list: z.infer<typeof IngredientInput>[],
   base: { household_id: string; meal_id: string; variation_id: string | null },
   index?: Index,
+  /** Ready-made meals: link only on an exact name, never a guess. */
+  exact = false,
 ) {
   return list
     .map((i) => ({ ...i, text: i.text.trim() }))
     .filter((i) => i.text)
     .map((i, idx) => {
       const p = parseIngredient(i.text);
-      const m = index ? matchIngredient(p.name || i.text, index, p.quantity, p.unit) : null;
+      const m = !index ? null : exact ? matchExact(p.name || i.text, index) : matchIngredient(p.name || i.text, index, p.quantity, p.unit);
       return {
         ...base,
         name: p.name || i.text,
@@ -95,8 +98,14 @@ export async function saveMeal(input: MealInputT): Promise<SaveResult> {
   const parsed = MealInput.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the form" };
   const { supabase, household, user } = await requireHousehold();
-  const { id, cook_ids, ingredients, variations, ...fields } = parsed.data;
+  const { id, cook_ids, variations, ingredients: typed, ...fields } = parsed.data;
+  let ingredients = typed;
   const household_id = household.id;
+  // A ready-made meal is the thing you buy: list it by name unless told otherwise.
+  if (fields.kind === "ready" && !ingredients.some((i) => i.text.trim())) {
+    const guess = guessSection(fields.name);
+    ingredients = [{ text: fields.name, section: guess === "pantry" ? "frozen" : guess, optional: false }];
+  }
 
   let mealId = id;
   if (mealId) {
@@ -167,9 +176,9 @@ export async function saveMeal(input: MealInputT): Promise<SaveResult> {
   const index = buildIndex(dictionary);
   await supabase.from("meal_ingredients").delete().eq("meal_id", meal_id);
   const rows = [
-    ...ingredientRows(ingredients, { household_id, meal_id: mealId, variation_id: null }, index),
+    ...ingredientRows(ingredients, { household_id, meal_id: mealId, variation_id: null }, index, fields.kind === "ready"),
     ...variations.flatMap((v, idx) =>
-      ingredientRows(v.ingredients, { household_id, meal_id: mealId!, variation_id: variationIds[idx] }, index),
+      ingredientRows(v.ingredients, { household_id, meal_id: mealId!, variation_id: variationIds[idx] }, index, fields.kind === "ready"),
     ),
   ];
   if (rows.length) {
@@ -373,8 +382,11 @@ export async function quickSaveMeal(input: z.input<typeof QuickInput>): Promise<
   const { id, cook_ids, ingredients, ...fields } = parsed.data;
   const household_id = household.id;
 
-  const index = buildIndex(await getDictionary(supabase, household_id));
-  const rows = ingredientRows(ingredients, { household_id, meal_id: id, variation_id: null }, index);
+  const [dictionary, { data: kindRow }] = await Promise.all([
+    getDictionary(supabase, household_id),
+    supabase.from("meals").select("kind").eq("id", id).single(),
+  ]);
+  const rows = ingredientRows(ingredients, { household_id, meal_id: id, variation_id: null }, buildIndex(dictionary), kindRow?.kind === "ready");
 
   const [mealRes] = await Promise.all([
     supabase.from("meals").update({ ...fields, ...(rows.length ? { needs_recipe: false } : {}) }).eq("id", id),

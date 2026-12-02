@@ -1,4 +1,4 @@
-export type MealKind = "head" | "recipe";
+export type MealKind = "head" | "recipe" | "ready";
 export type Course = "main" | "side" | "dessert";
 export type Effort = "quick" | "medium" | "project";
 

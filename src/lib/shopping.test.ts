@@ -177,3 +177,28 @@ test("have some: shows what's left", async () => {
   assert.equal(remainingLabel({ ...base, quantity: null, need_amount: null, need_unit: null, have_some: true }), "have some");
   assert.equal(remainingLabel({ ...base, quantity: "2 tins", need_amount: 2, need_unit: "tin", have_amount: 1 }), "1 tin more");
 });
+
+test("items go to the shop their dictionary entry says", () => {
+  const dictionary = [
+    { id: "d-mince", name: "Beef mince", section: "meat_seafood", buy_as: "weight" as const, aliases: ["ground beef"], shop: "butcher" },
+    { id: "d-lettuce", name: "Lettuce", section: "produce", buy_as: "count" as const, aliases: [], shop: "supermarket" },
+    { id: "d-milk", name: "Milk", section: "dairy_eggs", buy_as: "volume" as const, aliases: [], shop: "costco" },
+  ];
+  const built = buildLists({ ...base, dictionary, lengthDays: 7, slots: [slot("a", "2026-11-28", "taco")] });
+  const by = (n: string) => built.items.find((i) => i.name === n);
+  assert.equal(by("Beef mince")?.shop, "butcher");
+  assert.equal(by("Lettuce")?.shop, "supermarket");
+  assert.equal(by("Milk")?.shop, "costco", "regular pantry items follow their entry too");
+  assert.equal(by("Sour cream")?.shop, "supermarket", "unknown things default to the supermarket");
+});
+
+test("ready-made products aren't guessed into ingredients", () => {
+  const dictionary = [{ id: "d-sheets", name: "Lasagne sheets", section: "pantry", buy_as: "pack" as const, aliases: ["lasagne"], shop: "supermarket" }];
+  const built = buildLists({
+    ...base, dictionary, lengthDays: 7, pantry: [],
+    meals: [{ id: "lz", name: "Costco lasagne", servings: 5, kind: "ready" }],
+    ingredients: [ing("lz", "Costco lasagne", null, null, "frozen")],
+    slots: [slot("a", "2026-11-28", "lz")],
+  });
+  assert.deepEqual(built.items.map((i) => [i.name, i.section, i.ingredient_id]), [["Costco lasagne", "frozen", null]]);
+});

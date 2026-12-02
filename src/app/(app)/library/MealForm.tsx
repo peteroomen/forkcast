@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { Archive, ArrowLeft, BookOpen, Brain, Link2, Loader2, Plus, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, BookOpen, Brain, Link2, Loader2, Microwave, Plus, Trash2 } from "lucide-react";
+import { METHOD_LABEL } from "@/components/MealKind";
 import type { Member } from "@/lib/types";
 import { PROTEINS } from "@/lib/types";
 import { FREQUENCIES } from "@/lib/rotation";
@@ -154,9 +155,16 @@ export function MealForm({
 
           <div>
             <span className="label">How do you cook it?</span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <Choice on={m.kind === "head"} onClick={() => set("kind", "head")} icon={<Brain className="size-4" />} title="From my head" sub="I know how. Just notes." />
               <Choice on={m.kind === "recipe"} onClick={() => set("kind", "recipe")} icon={<BookOpen className="size-4" />} title="From a recipe" sub="I follow a source." />
+              <Choice
+                on={m.kind === "ready"}
+                onClick={() => setM((x) => ({ ...x, kind: "ready", effort: x.kind === "ready" ? x.effort : "quick" }))}
+                icon={<Microwave className="size-4" />}
+                title="Ready-made"
+                sub="Oven or microwave."
+              />
             </div>
           </div>
 
@@ -302,16 +310,21 @@ export function MealForm({
           </button>
         </Section>
 
-        <Section title={m.kind === "head" ? "How I make it" : "Method"}>
+        <Section title={METHOD_LABEL[m.kind]}>
           <label className="block">
             <span className="label">Notes</span>
             <textarea className="input min-h-20" value={m.notes ?? ""} onChange={(e) => set("notes", e.target.value)} placeholder="What makes it ours: tweaks, what the kids like, serve with…" />
           </label>
           <label className="block">
-            <span className="label">{m.kind === "head" ? "Rough method (optional)" : "Method"}</span>
-            <textarea className="input min-h-32" value={m.method ?? ""} onChange={(e) => set("method", e.target.value)} />
+            <span className="label">{m.kind === "head" ? "Rough method (optional)" : m.kind === "ready" ? "Oven or microwave, how long" : "Method"}</span>
+            <textarea
+              className={`input ${m.kind === "ready" ? "min-h-20" : "min-h-32"}`}
+              value={m.method ?? ""}
+              onChange={(e) => set("method", e.target.value)}
+              placeholder={m.kind === "ready" ? "e.g. 200°C fan, 45 min from frozen. Foil off for the last 10." : undefined}
+            />
           </label>
-          <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+          {m.kind !== "ready" && <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
             <label>
               <span className="label">Source link</span>
               <input className="input" inputMode="url" value={m.source_url ?? ""} onChange={(e) => set("source_url", e.target.value)} placeholder="https://…" />
@@ -320,7 +333,7 @@ export function MealForm({
               <span className="label">Source name</span>
               <input className="input" value={m.source_name ?? ""} onChange={(e) => set("source_name", e.target.value)} placeholder="RecipeTin Eats" />
             </label>
-          </div>
+          </div>}
         </Section>
       </div>
 

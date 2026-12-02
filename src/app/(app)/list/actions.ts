@@ -7,7 +7,9 @@ import { localDate } from "@/lib/notifications";
 import { guessSection } from "@/lib/sections";
 import { buildLists, normName } from "@/lib/shopping";
 import { getDictionary } from "@/lib/dictionary";
-import { buildIndex, matchIngredient } from "@/lib/normalise";
+import { buildIndex, matchExact, matchIngredient } from "@/lib/normalise";
+import { DEFAULT_SHOP, SHOP_IDS } from "@/lib/shops";
+import { tidyName } from "@/lib/shopping";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -26,7 +28,7 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
   const mealIds = [...new Set(slots.map((s) => s.meal_id).filter(Boolean))] as string[];
 
   const [mealsRes, ingRes, pantryRes] = await Promise.all([
-    mealIds.length ? supabase.from("meals").select("id, name, servings").in("id", mealIds) : Promise.resolve({ data: [] }),
+    mealIds.length ? supabase.from("meals").select("id, name, servings, kind").in("id", mealIds) : Promise.resolve({ data: [] }),
     mealIds.length ? supabase.from("meal_ingredients").select("meal_id, variation_id, name, quantity, unit, section, optional, ingredient_id").in("meal_id", mealIds) : Promise.resolve({ data: [] }),
     supabase.from("pantry_items").select("name, tier, section, regular_quantity").eq("household_id", hid),
   ]);
@@ -79,7 +81,7 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
       .map((i, idx) => ({
         household_id: hid, list_id: listId, name: i.name, quantity: i.quantity, section: i.section, source: i.source,
         meal_ids: i.meal_ids, needs_check: i.needs_check, note: i.note, sort_order: idx,
-        ingredient_id: i.ingredient_id, need_amount: i.need_amount, need_unit: i.need_unit,
+        ingredient_id: i.ingredient_id, need_amount: i.need_amount, need_unit: i.need_unit, shop: i.shop,
         ...(() => {
           const prev = partial.get(i.ingredient_id ?? normName(i.name));
           return prev ? { needs_check: false, have_some: prev.have_some, have_amount: prev.have_amount } : {};
@@ -125,13 +127,19 @@ export async function haveSome(id: string, amount: number | null): Promise<Resul
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
-export async function addItem(listId: string, text: string): Promise<Result> {
+/** Add something by hand. Known things take their section and usual shop, unless a shop tab is open. */
+export async function addItem(listId: string, text: string, shop?: string): Promise<Result> {
   const name = text.trim();
   if (!name) return { ok: false, error: "Type something to add" };
   const { supabase, household } = await requireHousehold();
+  const dictionary = await getDictionary(supabase, household.id);
+  const m = dictionary.length ? matchIngredient(name, buildIndex(dictionary)) : null;
+  const known = m?.confidence === "auto" ? m.entry : null;
   const { error } = await supabase.from("shopping_items").insert({
     household_id: household.id, list_id: listId, name: name.charAt(0).toUpperCase() + name.slice(1),
-    section: guessSection(name), source: "manual", sort_order: 999,
+    section: known?.section ?? guessSection(name), source: "manual", sort_order: 999,
+    ingredient_id: known?.id ?? null,
+    shop: shop && (SHOP_IDS as readonly string[]).includes(shop) ? shop : known?.shop ?? DEFAULT_SHOP,
   });
   revalidatePath("/list");
   return error ? { ok: false, error: error.message } : { ok: true };
@@ -222,13 +230,14 @@ export async function relinkIngredients(): Promise<{ ok: boolean; linked: number
   const index = buildIndex(await getDictionary(supabase, household.id));
   const { data: rows } = await supabase
     .from("meal_ingredients")
-    .select("id, name, quantity, unit, match_status")
+    .select("id, name, quantity, unit, match_status, meals(kind)")
     .eq("household_id", household.id)
     .or("ingredient_id.is.null,match_status.eq.review");
   let linked = 0, review = 0, unmatched = 0;
   const updates: { id: string; patch: { ingredient_id: string; match_status: string; section?: string } }[] = [];
   for (const r of rows ?? []) {
-    const m = matchIngredient(r.name, index, r.quantity === null ? null : Number(r.quantity), r.unit);
+    const ready = (r.meals as unknown as { kind: string } | null)?.kind === "ready";
+    const m = ready ? matchExact(r.name, index) : matchIngredient(r.name, index, r.quantity === null ? null : Number(r.quantity), r.unit);
     if (!m.entry) {
       unmatched++;
       continue;
@@ -296,4 +305,45 @@ export async function confirmIngredient(
 export async function loadPantry() {
   const { getPantryData } = await import("@/lib/pantry-data");
   return getPantryData();
+}
+
+/**
+ * Buy this at another shop. Remembered on the dictionary entry, so it lands
+ * there next time too. Something not in the dictionary yet is added to it.
+ */
+export async function setItemShop(itemId: string, shop: string): Promise<Result> {
+  if (!(SHOP_IDS as readonly string[]).includes(shop)) return { ok: false, error: "Unknown shop" };
+  const { supabase, household } = await requireHousehold();
+  const { data: item } = await supabase.from("shopping_items").select("id, name, section, ingredient_id, meal_ids").eq("id", itemId).single();
+  if (!item) return { ok: false, error: "Item not found" };
+
+  let ingredientId = item.ingredient_id as string | null;
+  if (ingredientId) {
+    await supabase.from("ingredients").update({ shop }).eq("id", ingredientId);
+  } else {
+    const { data: existing } = await supabase.from("ingredients").select("id").eq("household_id", household.id).ilike("name", item.name).maybeSingle();
+    if (existing) {
+      ingredientId = existing.id;
+      await supabase.from("ingredients").update({ shop }).eq("id", existing.id);
+    } else {
+      const { data: created, error } = await supabase
+        .from("ingredients")
+        .insert({ household_id: household.id, name: item.name, section: item.section, buy_as: "pack", shop })
+        .select("id")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      ingredientId = created.id;
+    }
+    // Link the meal lines this item came from, so rebuilding keeps the shop.
+    const mealIds = (item.meal_ids ?? []) as string[];
+    if (mealIds.length) {
+      const { data: lines } = await supabase.from("meal_ingredients").select("id, name").in("meal_id", mealIds).is("ingredient_id", null);
+      const ids = (lines ?? []).filter((l) => normName(tidyName(l.name)) === normName(item.name)).map((l) => l.id);
+      if (ids.length) await supabase.from("meal_ingredients").update({ ingredient_id: ingredientId, match_status: "confirmed" }).in("id", ids);
+    }
+  }
+  // Every open item for the same thing moves too.
+  const { error } = await supabase.from("shopping_items").update({ shop, ingredient_id: ingredientId }).or(`id.eq.${item.id},ingredient_id.eq.${ingredientId}`);
+  revalidatePath("/list");
+  return error ? { ok: false, error: error.message } : { ok: true };
 }

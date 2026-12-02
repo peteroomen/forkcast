@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Brain, ChevronDown, ExternalLink, Loader2, Pencil, Repeat, Timer, Utensils, X } from "lucide-react";
+import { KIND_LABEL, KindIcon, METHOD_LABEL } from "./MealKind";
+import { ChevronDown, ExternalLink, Loader2, Pencil, Repeat, Timer, Utensils, X } from "lucide-react";
 import type { MealDetail } from "@/lib/data";
 import { formatIngredient, scaleQuantity } from "@/lib/ingredients";
 import { SECTION_LABEL } from "@/lib/sections";
@@ -75,8 +76,8 @@ export function MealPeek({
           <div className="min-w-0">
             {meal && (
               <p className="flex items-center gap-1.5 text-[13px] text-muted">
-                {meal.kind === "recipe" ? <BookOpen className="size-3.5" /> : <Brain className="size-3.5" />}
-                {meal.kind === "recipe" ? "Recipe" : "From my head"}
+                <KindIcon kind={meal.kind} />
+                {KIND_LABEL[meal.kind]}
                 <span>·</span>
                 <EffortTag effort={meal.effort} minutes={meal.total_minutes} />
               </p>
@@ -141,7 +142,7 @@ export function MealPeek({
               {method && (
                 <section>
                   <button className="flex w-full items-center justify-between font-display text-lg font-semibold" onClick={() => setShowMethod(!showMethod)}>
-                    Method <ChevronDown className={`size-4 transition ${showMethod ? "rotate-180" : ""}`} />
+                    {METHOD_LABEL[meal.kind]} <ChevronDown className={`size-4 transition ${showMethod ? "rotate-180" : ""}`} />
                   </button>
                   <p className={`mt-1 text-[15px] whitespace-pre-line ${showMethod ? "" : "line-clamp-3 text-muted"}`}>{method}</p>
                 </section>

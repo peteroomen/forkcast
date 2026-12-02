@@ -13,6 +13,8 @@ export interface DictEntry {
   buy_as: BuyAs;
   aliases: string[];
   shelf_life_days?: number | null;
+  /** Where it's usually bought (Supermarket when not set). */
+  shop?: string;
 }
 
 /** "auto": confident enough to link without asking. "review": a guess to confirm. */
@@ -161,4 +163,14 @@ export function matchIngredient(raw: string, index: Index, quantity: number | nu
   }
 
   return { entry, confidence, cleaned };
+}
+
+/**
+ * Only a dictionary entry with exactly this name (or alias). For ready-made
+ * meals, where "Costco lasagne" is a product, not lasagne sheets.
+ */
+export function matchExact(raw: string, index: Index): Match {
+  const full = nzName(raw).toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\s*,.*$/, "").trim();
+  const entry = index.byKey.get(normName(full)) ?? null;
+  return { entry, confidence: entry ? "auto" : null, cleaned: cleanName(raw) };
 }

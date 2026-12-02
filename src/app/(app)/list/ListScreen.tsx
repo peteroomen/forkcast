@@ -9,7 +9,8 @@ import type { ListPageData, ShopItem, ShopList } from "@/lib/list-data";
 import { SECTIONS } from "@/lib/sections";
 import { addDays, dayLabel } from "@/lib/notifications";
 import { fillFromLinks } from "../library/actions";
-import { addItem, alwaysHave, answerCheck, buildShopping, ensureAdhocList, finishList, haveSome, removeItem, setChecked } from "./actions";
+import { addItem, alwaysHave, answerCheck, buildShopping, ensureAdhocList, finishList, haveSome, removeItem, setChecked, setItemShop } from "./actions";
+import { SHOPS, SHOP_LABEL } from "@/lib/shops";
 import { formatAmount, remainingLabel } from "@/lib/shopping";
 import { MealQuickEdit } from "@/components/MealQuickEdit";
 import { MealPeek } from "@/components/MealPeek";
@@ -88,6 +89,12 @@ export function ListScreen({ data }: { data: ListPageData }) {
   const tab = planLists.length ? chosenTab : "adhoc";
   const shown: ShopList | null =
     tab === "adhoc" ? adhoc : planLists.find((l) => l.kind === tab) ?? planLists.find((l) => l.kind === "main") ?? null;
+
+  // Shop tabs, when this list has things from more than one shop.
+  const [chosenShop, setShop] = useState<string>("all");
+  const active = shown?.items.filter((i) => !i.have && !i.needs_check) ?? [];
+  const shopsHere = SHOPS.filter((sh) => active.some((i) => (i.shop ?? "supermarket") === sh.id));
+  const shop = chosenShop !== "all" && shopsHere.some((sh) => sh.id === chosenShop) ? chosenShop : "all";
 
   const [building, startBuild] = useTransition();
   const [missingOverride, setMissing] = useState<{ meal_id: string; name: string }[] | null>(null);
@@ -251,6 +258,21 @@ export function ListScreen({ data }: { data: ListPageData }) {
         </div>
       )}
 
+      {shopsHere.length > 1 && (
+        <div className="mt-3 flex gap-2 overflow-x-auto text-[14px]" role="tablist" aria-label="Shops">
+          <Tab on={shop === "all"} onClick={() => setShop("all")} label="All shops" count={0} />
+          {shopsHere.map((sh) => (
+            <Tab
+              key={sh.id}
+              on={shop === sh.id}
+              onClick={() => setShop(sh.id)}
+              label={sh.label}
+              count={active.filter((i) => !i.checked && (i.shop ?? "supermarket") === sh.id).length}
+            />
+          ))}
+        </div>
+      )}
+
       {shown?.kind === "top_up" && shown.shop_on && (
         <p className="mt-2 text-[13px] text-muted">Fresh things for week two. Best bought around {dayLabel(shown.shop_on)}.</p>
       )}
@@ -264,6 +286,12 @@ export function ListScreen({ data }: { data: ListPageData }) {
         onAlways={(i) => { patchItem(i.id, null); alwaysHave(i.id); }}
         onSome={(i) => (i.need_amount !== null ? setSomeFor(i) : saveSome(i, null))}
         onViewMeal={setPeek}
+        shop={shop}
+        onShop={(i, to) => {
+          // Everything for the same thing moves with it.
+          setLists((ls) => ls.map((l) => ({ ...l, items: l.items.map((x) => (x.id === i.id || (i.ingredient_id && x.ingredient_id === i.ingredient_id) ? { ...x, shop: to } : x)) })));
+          setItemShop(i.id, to);
+        }}
         onFinish={(l) => void finishList(l.id)}
       />
 
@@ -312,8 +340,11 @@ function PantryCheck({ items, onAnswer, onSome }: { items: ShopItem[]; onAnswer:
 }
 
 function ItemList({
-  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onViewMeal, onFinish,
+  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onViewMeal, onFinish, shop, onShop,
 }: {
+  /** "all", or the shop tab that's open. */
+  shop: string;
+  onShop: (i: ShopItem, shop: string) => void;
   list: ShopList | null;
   mealNames: Record<string, string>;
   onAddNeedsList: () => Promise<string | null>;
@@ -329,7 +360,7 @@ function ItemList({
   const [showDone, setShowDone] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
 
-  const items = list?.items.filter((i) => !i.have && !i.needs_check) ?? [];
+  const items = list?.items.filter((i) => !i.have && !i.needs_check && (shop === "all" || (i.shop ?? "supermarket") === shop)) ?? [];
   const todo = items.filter((i) => !i.checked);
   const done = items.filter((i) => i.checked);
   const groups = useMemo(() => {
@@ -345,7 +376,7 @@ function ItemList({
     setText("");
     startAdd(async () => {
       const id = list?.id ?? (await onAddNeedsList());
-      if (id) await addItem(id, value); // revalidates /list
+      if (id) await addItem(id, value, shop === "all" ? undefined : shop); // revalidates /list
     });
   }
 
@@ -360,6 +391,9 @@ function ItemList({
             {i.name}
             {remainingLabel(i) && <span className="font-normal text-muted"> · {remainingLabel(i)}</span>}
             {i.note && <span className="font-normal text-muted"> ({i.note})</span>}
+            {shop === "all" && i.shop && i.shop !== "supermarket" && (
+              <span className="ml-1.5 rounded-full bg-surface-2 px-2 py-0.5 align-middle text-[11px] font-medium text-muted">{SHOP_LABEL[i.shop]}</span>
+            )}
           </span>
           {!i.checked && i.meal_ids.length > 0 && (
             <span className="block truncate text-[12px] text-muted">{i.meal_ids.map((id) => mealNames[id]).filter(Boolean).join(", ")}</span>
@@ -370,13 +404,28 @@ function ItemList({
         <MoreVertical className="size-4" />
       </button>
       {menu === i.id && (
-        <div className="absolute top-10 right-0 z-20 w-52 rounded-xl border border-line bg-surface p-1 text-[14px] shadow-lg">
+        <div className="absolute top-10 right-0 z-20 w-60 rounded-xl border border-line bg-surface p-1 text-[14px] shadow-lg">
           <button className="w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2" onClick={() => { setMenu(null); onAlways(i); }}>
             We always have this
           </button>
           <button className="w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2" onClick={() => { setMenu(null); onSome(i); }}>
             We have some…
           </button>
+          <div className="px-3 pt-2 pb-1">
+            <p className="text-[12px] text-muted">Buy at</p>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {SHOPS.map((sh) => (
+                <button
+                  key={sh.id}
+                  className="chip px-2 py-1 text-[12px]"
+                  data-on={(i.shop ?? "supermarket") === sh.id}
+                  onClick={() => { setMenu(null); if ((i.shop ?? "supermarket") !== sh.id) onShop(i, sh.id); }}
+                >
+                  {sh.label}
+                </button>
+              ))}
+            </div>
+          </div>
           {i.meal_ids.filter((id) => mealNames[id]).map((id) => (
             <button key={id} className="w-full truncate rounded-lg px-3 py-2 text-left text-muted hover:bg-surface-2" onClick={() => { setMenu(null); onViewMeal(id); }}>
               View {mealNames[id]}

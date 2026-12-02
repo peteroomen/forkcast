@@ -20,6 +20,7 @@ export interface ShopItem {
   need_unit: string | null;
   have_amount: number | null;
   have_some: boolean;
+  shop: string;
 }
 
 export interface ShopList {

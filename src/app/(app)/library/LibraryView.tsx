@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { BookOpen, Brain, Link2, Plus, Search, X } from "lucide-react";
+import { Link2, Plus, Search, X } from "lucide-react";
+import { KIND_LABEL, KIND_TONE, KindIcon } from "@/components/MealKind";
 import type { LibraryMeal } from "@/lib/data";
 import type { Member } from "@/lib/types";
 import { dueInfo, dueSortKey } from "@/lib/rotation";
@@ -138,11 +139,8 @@ export function LibraryView({ meals, members }: { meals: LibraryMeal[]; members:
               {/* Full prefetch: about the same size as the default (layout-only)
                   one, and the meal then opens without waiting. */}
               <Link href={`/library/${meal.id}`} prefetch className="card flex items-start gap-3 p-3.5 transition hover:border-brand/40">
-                <span
-                  className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl ${meal.kind === "recipe" ? "bg-accent-soft text-accent" : "bg-brand-soft text-brand"}`}
-                  title={meal.kind === "recipe" ? "From a recipe" : "From my head"}
-                >
-                  {meal.kind === "recipe" ? <BookOpen className="size-[18px]" /> : <Brain className="size-[18px]" />}
+                <span className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl ${KIND_TONE[meal.kind]}`} title={KIND_LABEL[meal.kind]}>
+                  <KindIcon kind={meal.kind} className="size-[18px]" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-start justify-between gap-2">
