@@ -10,6 +10,10 @@ export interface Household {
   default_servings: number;
   timezone: string;
   meat_from_freezer: boolean;
+  /** "16:00:00": the Tonight card switches to cooking. */
+  cook_from: string;
+  /** "21:00:00": the Tonight card switches to tomorrow. */
+  evening_ends: string;
 }
 
 export interface Member {

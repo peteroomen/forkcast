@@ -121,8 +121,10 @@ path, otherwise the share sheet + PWA shortcut as a quick win.
 
 ## Also queued
 
-- **Tonight screen**: what's on, who's cooking, prep steps, and the recipe in
-  cooking mode (big text, screen kept awake).
+- ✅ **Tonight card** (done): top of the Plan. Before cooking time: tonight's meal,
+  who's cooking and prep. Cooking time: Start cooking (big-text cook mode, screen
+  kept awake, steps one at a time) and We had this. After the evening ends:
+  tomorrow and what to take out of the freezer. Switch times in Settings.
 - **Planning nudges for Megan and Jamie**: "Want a night this fortnight?" when a
   plan starts; Jamie gets her own login.
 - **Aisle order for your supermarket**: drag sections into the order you walk them.

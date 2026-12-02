@@ -2,6 +2,7 @@ import "server-only";
 import { requireHousehold } from "./data";
 import { addDays, localDate } from "./notifications";
 import type { PlannerMeal, SlotType } from "./planner";
+import type { MealKind } from "./types";
 
 export interface PlanSlot {
   id: string;
@@ -25,8 +26,10 @@ export interface Plan {
 }
 
 export interface PlanMeal extends PlannerMeal {
-  kind: "head" | "recipe";
+  kind: MealKind;
   prep_note: string | null;
+  /** How far ahead the prep is (12+ hours: the night before). */
+  prep_lead_hours: number | null;
   /** Has ingredients written down (so it can reach the shopping list). */
   has_ingredients: boolean;
   variations: { id: string; name: string }[];
@@ -55,7 +58,7 @@ export async function getPlanPage(): Promise<PlanPageData> {
     supabase.from("plans").select("*, plan_slots(*)").eq("household_id", hid).gte("start_date", addDays(today, -13)).order("start_date"),
     supabase
       .from("meals")
-      .select("id, name, kind, course, effort, total_minutes, weeknight_ok, fresh_heavy, batch_friendly, protein, cuisine, target_interval_days, prep_note")
+      .select("id, name, kind, course, effort, total_minutes, weeknight_ok, fresh_heavy, batch_friendly, protein, cuisine, target_interval_days, prep_note, prep_lead_hours")
       .eq("household_id", hid)
       .eq("archived", false)
       .order("name"),
@@ -83,7 +86,7 @@ export async function getPlanPage(): Promise<PlanPageData> {
     return {
       id: m.id, name: m.name, kind: m.kind, course: m.course, effort: m.effort, total_minutes: m.total_minutes,
       weeknight_ok: m.weeknight_ok, fresh_heavy: m.fresh_heavy, batch_friendly: m.batch_friendly, protein: m.protein,
-      cuisine: m.cuisine, target_interval_days: m.target_interval_days, prep_note: m.prep_note,
+      cuisine: m.cuisine, target_interval_days: m.target_interval_days, prep_note: m.prep_note, prep_lead_hours: m.prep_lead_hours,
       cook_ids: cookMap.get(m.id) ?? [], variations: varMap.get(m.id) ?? [], has_ingredients: withIngredients.has(m.id),
       days_since: s?.days_since ?? null, avg_rating: s?.avg_rating == null ? null : Number(s.avg_rating),
       latest_make_again: s?.latest_make_again ?? null,

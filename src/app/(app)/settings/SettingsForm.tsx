@@ -25,6 +25,8 @@ export function SettingsForm({
     cycle_length_days: household.cycle_length_days,
     cycle_start_dow: household.cycle_start_dow,
     default_servings: household.default_servings,
+    cook_from: (household.cook_from ?? "16:00").slice(0, 5),
+    evening_ends: (household.evening_ends ?? "21:00").slice(0, 5),
   });
   const [ms, setMs] = useState<M[]>(members.map((m) => ({ ...m, key: m.id })));
   const [removed, setRemoved] = useState<string[]>([]);
@@ -81,6 +83,20 @@ export function SettingsForm({
               onChange={(e) => setH({ ...h, default_servings: Number(e.target.value.replace(/\D/g, "")) || 1 })}
             />
           </label>
+        </div>
+        <div>
+          <span className="label">Tonight card on the Plan</span>
+          <div className="grid grid-cols-2 gap-3">
+            <label>
+              <span className="text-[12px] text-muted">Cooking from</span>
+              <input type="time" className="input" value={h.cook_from} onChange={(e) => setH({ ...h, cook_from: e.target.value })} />
+            </label>
+            <label>
+              <span className="text-[12px] text-muted">Switch to tomorrow at</span>
+              <input type="time" className="input" value={h.evening_ends} onChange={(e) => setH({ ...h, evening_ends: e.target.value })} />
+            </label>
+          </div>
+          <p className="mt-1 text-[12px] text-muted">Before cooking: tonight&apos;s meal and prep. Then the cooking card. Later: tomorrow and what to take out of the freezer.</p>
         </div>
         <label className="block">
           <span className="label">Household name</span>

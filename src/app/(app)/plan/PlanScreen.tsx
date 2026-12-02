@@ -7,8 +7,17 @@ import type { PlanPageData } from "@/lib/plan-data";
 import { addDays, dayLabel } from "@/lib/notifications";
 import { createPlan } from "./actions";
 import { PlanEditor } from "./PlanEditor";
+import { TonightCard, type TonightSettings } from "./TonightCard";
 
-export function PlanScreen({ data, members, cycleLength }: { data: PlanPageData; members: Member[]; cycleLength: 7 | 14 }) {
+export function PlanScreen({
+  data, members, cycleLength, tonight, serverMinutes,
+}: {
+  data: PlanPageData;
+  members: Member[];
+  cycleLength: 7 | 14;
+  tonight: TonightSettings;
+  serverMinutes: number;
+}) {
   const { plans, today } = data;
   const currentIdx = plans.findIndex((p) => p.start_date <= today && addDays(p.start_date, p.length_days) > today);
   const [tab, setTab] = useState(Math.max(0, currentIdx));
@@ -24,6 +33,8 @@ export function PlanScreen({ data, members, cycleLength }: { data: PlanPageData;
   return (
     <div className="mx-auto max-w-3xl">
       <h1 className="font-display text-3xl font-semibold tracking-tight">Plan</h1>
+
+      <TonightCard data={data} members={members} settings={tonight} serverMinutes={serverMinutes} />
 
       {plans.length > 1 && (
         <div className="mt-4 flex rounded-xl border border-line bg-surface p-1 text-[14px]">
