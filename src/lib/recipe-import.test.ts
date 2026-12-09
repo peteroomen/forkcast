@@ -41,3 +41,7 @@ test("iso durations", () => {
   assert.equal(isoMinutes("nope"), null);
 });
 test("protein ignores stock", () => assert.equal(guessProtein("Risotto", ["1 cup chicken stock", "200g mushrooms"]), null));
+test("protein ignores fish sauce", () => {
+  assert.equal(guessProtein("Thai red lentil soup", ["2 tbsp fish sauce", "1 cup red lentils"]), null);
+  assert.equal(guessProtein("Fish tacos", ["2 tbsp fish sauce"]), "fish");
+});

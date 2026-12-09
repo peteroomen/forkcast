@@ -275,6 +275,42 @@ export async function importFromUrl(url: string): Promise<{ ok: true; recipe: Im
   }
 }
 
+/**
+ * A new library meal straight from a recipe link (used by "Try something new"):
+ * the recipe's details, plus its ingredients linked to the dictionary.
+ */
+export async function addMealFromRecipeUrl(url: string, extra: { tags?: string[] } = {}): Promise<{ ok: true; id: string; name: string } | { ok: false; error: string }> {
+  const { supabase, household, user } = await requireHousehold();
+  let recipe: ImportedRecipe;
+  try {
+    recipe = await importRecipeFromUrl(url.trim());
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Import failed" };
+  }
+  const { effortFor } = await import("@/lib/try-new");
+  const effort = effortFor(recipe.total_minutes);
+  const { data, error } = await supabase
+    .from("meals")
+    .insert({
+      household_id: household.id, created_by: user.id, name: recipe.name, kind: "recipe", course: "main",
+      description: recipe.description, method: recipe.method, cuisine: recipe.cuisine, protein: recipe.protein, effort,
+      tags: extra.tags ?? [], servings: recipe.servings, total_minutes: recipe.total_minutes,
+      weeknight_ok: recipe.total_minutes === null || recipe.total_minutes <= 60,
+      source_url: recipe.source_url, source_name: recipe.source_name, image_url: recipe.image_url, needs_recipe: false,
+    })
+    .select("id")
+    .single();
+  if (error) return { ok: false, error: error.message };
+  const index = buildIndex(await getDictionary(supabase, household.id));
+  const rows = ingredientRows(recipe.ingredients, { household_id: household.id, meal_id: data.id, variation_id: null }, index);
+  if (rows.length) {
+    const { error: iErr } = await supabase.from("meal_ingredients").insert(rows);
+    if (iErr) return { ok: false, error: iErr.message };
+  }
+  revalidatePath("/library");
+  return { ok: true, id: data.id as string, name: recipe.name };
+}
+
 const LogInput = z.object({
   meal_id: z.string().uuid(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireHousehold } from "@/lib/data";
 import { addDays } from "@/lib/notifications";
 import { planDates } from "@/lib/planner";
+import { findSuggestion } from "@/lib/recipe-ideas";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -32,6 +33,8 @@ export async function createPlan(startDate: string, lengthDays: 7 | 14): Promise
     })),
   );
   if (sErr) return { ok: false, error: sErr.message };
+  // One "try something new" idea per plan. A slow or unreachable site mustn't stop the plan.
+  await findSuggestion({ planId: plan.id }).catch((e) => console.error("New idea failed", e));
   revalidatePath("/plan");
   return { ok: true, id: plan.id };
 }

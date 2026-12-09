@@ -205,7 +205,7 @@ const PROTEIN_RULES: [string, RegExp][] = [
   ["beef", /\bbeef\b|\bsteak\b|\bbrisket\b|\bmince\b/],
   ["lamb", /\blamb\b/],
   ["pork", /\bpork\b|\bbacon\b|\bsausages?\b|\bchorizo\b|\bham\b/],
-  ["fish", /\bsalmon\b|\bfish\b|\bsnapper\b|\btarakihi\b|\bhoki\b|\btuna\b|\bcod\b/],
+  ["fish", /\bsalmon\b|\bfish\b(?!\s*sauce)|\bsnapper\b|\btarakihi\b|\bhoki\b|\btuna\b|\bcod\b/],
   ["seafood", /\bprawns?\b|\bmussels?\b|\bsquid\b|\bscallops?\b/],
 ];
 
