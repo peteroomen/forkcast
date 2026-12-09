@@ -3,6 +3,7 @@ import { requireHousehold } from "./data";
 import { addDays, localDate } from "./notifications";
 import type { PlannerMeal, SlotType } from "./planner";
 import type { MealKind } from "./types";
+import type { PlanSuggestion } from "./recipe-ideas";
 
 export interface PlanSlot {
   id: string;
@@ -23,6 +24,8 @@ export interface Plan {
   length_days: 7 | 14;
   status: "draft" | "active" | "done";
   slots: PlanSlot[];
+  /** "Try something new": at most one per plan. */
+  plan_suggestions?: PlanSuggestion[];
 }
 
 export interface PlanMeal extends PlannerMeal {
@@ -55,7 +58,7 @@ export async function getPlanPage(): Promise<PlanPageData> {
   const hid = household.id;
 
   const [plansRes, mealsRes, cooksRes, varsRes, statsRes, logRes, ingMealsRes] = await Promise.all([
-    supabase.from("plans").select("*, plan_slots(*)").eq("household_id", hid).gte("start_date", addDays(today, -13)).order("start_date"),
+    supabase.from("plans").select("*, plan_slots(*), plan_suggestions(*)").eq("household_id", hid).gte("start_date", addDays(today, -13)).order("start_date"),
     supabase
       .from("meals")
       .select("id, name, kind, course, effort, total_minutes, weeknight_ok, fresh_heavy, batch_friendly, protein, cuisine, target_interval_days, prep_note, prep_lead_hours")

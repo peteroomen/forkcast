@@ -2,7 +2,7 @@
 
 import { useBackToClose } from "@/lib/use-back-to-close";
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { Check, ChevronRight, Loader2, MoreHorizontal, Pencil, Repeat, Search, Sparkles, Timer, Trash2, Utensils, X, Zap } from "lucide-react";
 import { MealQuickEdit } from "@/components/MealQuickEdit";
 import { MealPeek } from "@/components/MealPeek";
@@ -12,6 +12,8 @@ import { addDays, dayLabel } from "@/lib/notifications";
 import { leftoversSource, nextVariation, rankMeals, suggestPlan, type PlannerDay, type Ranked, type SlotType } from "@/lib/planner";
 import { LogDinner } from "../library/[id]/LogDinner";
 import { deletePlan, updateSlots, type SlotPatchT } from "./actions";
+import { TryNewCard } from "./TryNewCard";
+import { suggestForPlan } from "./try-new-actions";
 
 const TYPE_LABEL: Record<SlotType, string> = { cook: "Cook", leftovers: "Leftovers", takeaway: "Takeaway", out: "Out" };
 
@@ -25,8 +27,18 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
   const [saving, startSave] = useTransition();
   const [menu, setMenu] = useState(false);
   const [seed, setSeed] = useState(1);
+  const [idea, setIdea] = useState(plan.plan_suggestions?.find((x) => x.status === "suggested") ?? null);
+  const [finding, startFind] = useTransition();
+  /** An accepted idea's new meal, until the refreshed plan data includes it. */
+  const [acceptedMeal, setAcceptedMeal] = useState<string | null>(null);
 
   const mealById = useMemo(() => new Map(data.meals.map((m) => [m.id, m])), [data.meals]);
+  useEffect(() => {
+    if (acceptedMeal && mealById.has(acceptedMeal)) {
+      setIdea(null);
+      setAcceptedMeal(null);
+    }
+  }, [acceptedMeal, mealById]);
   const cooks = members.filter((m) => m.is_cook);
   const memberNames = Object.fromEntries(members.map((m) => [m.id, m.name]));
   const ctx = { today: data.today, primaryCookId: data.primaryCookId, memberNames, seed };
@@ -57,11 +69,17 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
     return { meal_id: mealId, variation_id: meal ? nextVariation(meal.variations.map((v) => v.id), data.variationLast) : null };
   }
 
-  const emptyNights = slots.filter((s) => s.slot_type === "cook" && !s.meal_id && s.date >= data.today).length;
+  // The plan's "something new" night, while it's still the main cook's night.
+  const ideaSlot = idea
+    ? slots.find((s) => s.id === idea.slot_id && s.slot_type === "cook" && s.date >= data.today && (!s.cook_member_id || s.cook_member_id === data.primaryCookId))
+    : undefined;
+  const reserved = ideaSlot && !ideaSlot.meal_id ? ideaSlot.id : null;
+  const emptyNights = slots.filter((s) => s.slot_type === "cook" && !s.meal_id && s.date >= data.today && s.id !== reserved).length;
 
   function fill() {
     // Only fill nights from today on; earlier nights are history.
-    const locked = days.map((d) => (d.date < data.today ? { ...d, slot_type: "out" as const } : d));
+    // The new idea's night is kept for it.
+    const locked = days.map((d, i) => (d.date < data.today || slots[i].id === reserved ? { ...d, slot_type: "out" as const } : d));
     const picks = suggestPlan(locked, data.meals, ctx);
     const updates = slots
       .map((s, i) => ({ s, pick: picks[i] }))
@@ -120,7 +138,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
               </span>
             ))}
             {(["leftovers", "takeaway", "out"] as const).map((t) => (counts.get(t) ? <span key={t}>{TYPE_LABEL[t]} {counts.get(t)}</span> : null))}
-            {saving && <Loader2 className="size-3.5 animate-spin" />}
+            {(saving || finding) && <Loader2 className="size-3.5 animate-spin" />}
           </p>
         </div>
         <div className="relative">
@@ -129,6 +147,22 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
           </button>
           {menu && (
             <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl border border-line bg-surface p-1 text-[14px] shadow-lg">
+              {!ideaSlot && (
+                <button
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-2"
+                  onClick={() => {
+                    setMenu(false);
+                    setError(null);
+                    startFind(async () => {
+                      const res = await suggestForPlan(plan.id);
+                      if (res.ok) setIdea(res.suggestion);
+                      else setError(res.error);
+                    });
+                  }}
+                >
+                  <Sparkles className="size-4" /> Try something new
+                </button>
+              )}
               <button className="w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2" onClick={clearFuture}>Clear upcoming meals</button>
               <button
                 className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-accent hover:bg-surface-2"
@@ -177,6 +211,17 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
                 onLeftoversOf={(id) => apply([{ id: s.id, patch: { leftovers_of_slot_id: id } }])}
                 onLog={() => setLogging(s)}
                 onQuickEdit={(focus) => s.meal_id && setQuickEdit({ id: s.meal_id, focus })}
+                newIdea={idea && ideaSlot?.id === s.id ? (
+                  <TryNewCard
+                    suggestion={idea}
+                    replacing={s.meal_id && !acceptedMeal ? mealById.get(s.meal_id)?.name : undefined}
+                    onChange={setIdea}
+                    onAccepted={(mealId, slotId) => {
+                      setSlots((list) => list.map((x) => (x.id === slotId ? { ...x, meal_id: mealId, variation_id: null } : x)));
+                      setAcceptedMeal(mealId); // the card goes once the meal has arrived
+                    }}
+                  />
+                ) : undefined}
               />
             </li>
           );
@@ -230,7 +275,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
 
 function DayRow({
   slot, index, slots, today, meal, mealById, cooks, reason, logged,
-  onType, onCook, onBusy, onPick, onPeek, onVariation, onLeftoversOf, onLog, onQuickEdit,
+  onType, onCook, onBusy, onPick, onPeek, onVariation, onLeftoversOf, onLog, onQuickEdit, newIdea,
 }: {
   slot: PlanSlot;
   index: number;
@@ -252,6 +297,8 @@ function DayRow({
   onLog: () => void;
   /** Open the quick-edit sheet; [focus] starts with an empty ingredient line. */
   onQuickEdit: (focus: boolean) => void;
+  /** The plan's "something new" card, on its night. */
+  newIdea?: ReactNode;
 }) {
   const isToday = slot.date === today;
   const past = slot.date < today;
@@ -327,6 +374,7 @@ function DayRow({
                 </button>
               )}
             </div>
+            {newIdea}
             {meal && meal.variations.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {meal.variations.map((v) => (

@@ -145,8 +145,17 @@ path, otherwise the share sheet + PWA shortcut as a quick win.
   to default. The list, the "Got these already?" check and new builds follow it.
   Sections added later slot in at their default place. Still to do: a separate
   order per shop, if one ever matters.
-- **New meal ideas**: one "try something new" slot per plan, from what the family
-  likes, with RecipeTin Eats search.
+- ✅ **Try something new** (done): one RecipeTin Eats idea per plan, on a weekend
+  night (Sat, Sun, then Fri; else the least busy weeknight), only on the main
+  cook's nights. Search terms come from the family's best-rated cuisines and
+  proteins; recipes already in the library or dismissed are skipped. Let's try
+  it imports the recipe (ingredients linked to the dictionary) onto that night;
+  Another idea swaps; Not for us is remembered. Plan options → Try something new
+  adds one to an existing plan. Searches use RecipeTin's WordPress API and are
+  cached for a week. A first-time "make again: no" keeps it out of the planner's
+  picks (the meal stays in the library).
+  Left: no picture/idea preview before accepting beyond the title and photo; the
+  site's search is loose, so ideas lean on title matching.
 - **Stats**: most-loved meals, neglected favourites, who's cooked what.
 - **Data tidy-ups**: Pad See Ew (Beef) uses RecipeTin's chicken version; "Kid 2" /
   "Kid 3" placeholders in Settings.
