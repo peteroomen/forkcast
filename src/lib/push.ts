@@ -29,7 +29,9 @@ export async function sendPush(db: SupabaseClient<any, "forkcast", any>, subs: S
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           JSON.stringify(payload),
-          { TTL: 6 * 60 * 60, urgency: "normal" },
+          // "high" so Android delivers straight away; "normal" is held while the
+          // phone dozes, which delayed the evening reminders by hours.
+          { TTL: 6 * 60 * 60, urgency: "high" },
         );
         delivered++;
         await db.from("push_subscriptions").update({ last_success_at: new Date().toISOString(), failure_count: 0 }).eq("id", s.id);

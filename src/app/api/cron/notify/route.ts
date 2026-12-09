@@ -10,7 +10,7 @@ import {
 export const dynamic = "force-dynamic";
 
 /**
- * Run hourly (Supabase pg_cron or any scheduler) with
+ * Run every 15 minutes (Supabase pg_cron or any scheduler) with
  * `Authorization: Bearer $CRON_SECRET`. Each person gets each message at most
  * once (notification_log), at or after their chosen time.
  */
