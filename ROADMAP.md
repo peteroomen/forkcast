@@ -127,7 +127,12 @@ path, otherwise the share sheet + PWA shortcut as a quick win.
   tomorrow and what to take out of the freezer. Switch times in Settings.
 - **Planning nudges for Megan and Jamie**: "Want a night this fortnight?" when a
   plan starts; Jamie gets her own login.
-- **Aisle order for your supermarket**: drag sections into the order you walk them.
+- ✅ **Aisle order** (done): one order for the Supermarket (Pak'nSave and
+  Countdown as one; other shops use it too). "Reorder aisles" on the Shopping list
+  or Settings → Shopping: drag rows by the handle or use the arrows, Save, or Reset
+  to default. The list, the "Got these already?" check and new builds follow it.
+  Sections added later slot in at their default place. Still to do: a separate
+  order per shop, if one ever matters.
 - **New meal ideas**: one "try something new" slot per plan, from what the family
   likes, with RecipeTin Eats search.
 - **Stats**: most-loved meals, neglected favourites, who's cooked what.

@@ -14,6 +14,8 @@ export interface Household {
   cook_from: string;
   /** "21:00:00": the Tonight card switches to tomorrow. */
   evening_ends: string;
+  /** Shopping sections in the order the household walks the shop; null = default. */
+  aisle_order?: string[] | null;
 }
 
 export interface Member {

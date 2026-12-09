@@ -40,6 +40,7 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
     ingredients: (ingRes.data ?? []).map((i) => ({ ...i, quantity: i.quantity === null ? null : Number(i.quantity) })),
     pantry: pantryRes.data ?? [],
     dictionary,
+    aisleOrder: household.aisle_order,
     servings: household.default_servings,
     startDate: plan.start_date,
     lengthDays: plan.length_days,

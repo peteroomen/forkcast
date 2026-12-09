@@ -4,9 +4,9 @@ import { useBackToClose } from "@/lib/use-back-to-close";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { AlertTriangle, Check, ChevronDown, Loader2, MoreVertical, Package, Plus, RefreshCw, ShoppingBasket } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, Check, ChevronDown, Loader2, MoreVertical, Package, Plus, RefreshCw, ShoppingBasket } from "lucide-react";
 import type { ListPageData, ShopItem, ShopList } from "@/lib/list-data";
-import { SECTIONS } from "@/lib/sections";
+import { SECTIONS, sectionOrder, sectionRank } from "@/lib/sections";
 import { addDays, dayLabel } from "@/lib/notifications";
 import { fillFromLinks } from "../library/actions";
 import { addItem, alwaysHave, answerCheck, buildShopping, ensureAdhocList, finishList, haveSome, removeItem, setChecked, setItemShop } from "./actions";
@@ -15,14 +15,19 @@ import { formatAmount, remainingLabel } from "@/lib/shopping";
 import { MealQuickEdit } from "@/components/MealQuickEdit";
 import { MealPeek } from "@/components/MealPeek";
 import { PantrySheet } from "./PantrySheet";
+import { AisleOrderSheet } from "@/components/AisleOrderSheet";
 
 const SECTION_LABEL = Object.fromEntries(SECTIONS.map((s) => [s.id, s.label]));
-const SECTION_ORDER = new Map<string, number>(SECTIONS.map((s, i) => [s.id, i]));
 
 export function ListScreen({ data }: { data: ListPageData }) {
   const router = useRouter();
   const [lists, setLists] = useState(data.lists);
   useEffect(() => setLists(data.lists), [data.lists]);
+  // The household's aisle order; changed optimistically from the Aisle order sheet.
+  const [aisleOrder, setAisleOrder] = useState(data.aisleOrder);
+  useEffect(() => setAisleOrder(data.aisleOrder), [data.aisleOrder]);
+  const order = useMemo(() => sectionOrder(aisleOrder), [aisleOrder]);
+  const [aislesOpen, setAislesOpen] = useState(false);
 
   // Live updates from other phones. A changed item (a tick, "got it") carries
   // its new row, so it is applied in place; added or removed items refetch the
@@ -154,7 +159,9 @@ export function ListScreen({ data }: { data: ListPageData }) {
     );
   }
 
-  const checks = planLists.flatMap((l) => l.items.filter((i) => i.needs_check));
+  const checks = planLists
+    .flatMap((l) => l.items.filter((i) => i.needs_check))
+    .sort((a, b) => sectionRank(order, a.section) - sectionRank(order, b.section) || a.sort_order - b.sort_order);
   const assumed = data.pantry.filter((p) => p.tier === "always").map((p) => p.name);
 
   return (
@@ -230,6 +237,13 @@ export function ListScreen({ data }: { data: ListPageData }) {
       )}
       {peek && <MealPeek mealId={peek} onClose={() => setPeek(null)} />}
       {pantryOpen && <PantrySheet onClose={() => setPantryOpen(false)} />}
+      {aislesOpen && (
+        <AisleOrderSheet
+          order={aisleOrder}
+          onChange={(next, err) => { setAisleOrder(next); if (err) setError(err); }}
+          onClose={() => setAislesOpen(false)}
+        />
+      )}
       {quickEdit && (
         <MealQuickEdit
           mealId={quickEdit}
@@ -280,6 +294,8 @@ export function ListScreen({ data }: { data: ListPageData }) {
       <ItemList
         list={shown}
         mealNames={data.mealNames}
+        order={order}
+        onReorder={() => setAislesOpen(true)}
         onAddNeedsList={async () => (await ensureAdhocList()).id ?? null}
         onToggle={(i) => { patchItem(i.id, { checked: !i.checked }); setChecked(i.id, !i.checked); }}
         onRemove={(i) => { patchItem(i.id, null); removeItem(i.id); }}
@@ -340,8 +356,11 @@ function PantryCheck({ items, onAnswer, onSome }: { items: ShopItem[]; onAnswer:
 }
 
 function ItemList({
-  list, mealNames, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onViewMeal, onFinish, shop, onShop,
+  list, mealNames, order, onReorder, onAddNeedsList, onToggle, onRemove, onAlways, onSome, onViewMeal, onFinish, shop, onShop,
 }: {
+  /** Section id → position in the shop (the household's aisle order). */
+  order: Map<string, number>;
+  onReorder: () => void;
   /** "all", or the shop tab that's open. */
   shop: string;
   onShop: (i: ShopItem, shop: string) => void;
@@ -366,8 +385,8 @@ function ItemList({
   const groups = useMemo(() => {
     const m = new Map<string, ShopItem[]>();
     for (const i of todo) m.set(i.section, [...(m.get(i.section) ?? []), i]);
-    return [...m.entries()].sort((a, b) => (SECTION_ORDER.get(a[0]) ?? 99) - (SECTION_ORDER.get(b[0]) ?? 99));
-  }, [todo]);
+    return [...m.entries()].sort((a, b) => sectionRank(order, a[0]) - sectionRank(order, b[0]));
+  }, [todo, order]);
 
   function add(e: React.FormEvent) {
     e.preventDefault();
@@ -452,9 +471,16 @@ function ItemList({
         <p className="mt-6 text-center text-[14px] text-muted">{list ? "Nothing on this list." : "Nothing here yet."}</p>
       ) : (
         <>
-          {groups.map(([section, list]) => (
+          {groups.map(([section, list], gi) => (
             <div key={section} className="mt-4">
-              <p className="text-[12px] font-semibold tracking-wide text-muted uppercase">{SECTION_LABEL[section] ?? section}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[12px] font-semibold tracking-wide text-muted uppercase">{SECTION_LABEL[section] ?? section}</p>
+                {gi === 0 && (
+                  <button onClick={onReorder} className="-my-1 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] text-muted">
+                    <ArrowUpDown className="size-3.5" /> Reorder aisles
+                  </button>
+                )}
+              </div>
               <ul className="divide-y divide-line">{list.map(row)}</ul>
             </div>
           ))}

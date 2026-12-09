@@ -12,12 +12,14 @@ const COLOURS = ["#2f6b4f", "#b5552b", "#5b5fc7", "#c18a12", "#a43f7a", "#2b7fa8
 type M = { id?: string; key: string; name: string; colour: string | null; is_cook: boolean; gives_feedback: boolean; user_id?: string | null };
 
 export function SettingsForm({
-  household, members, email, phone,
+  household, members, email, phone, shopping,
 }: {
   household: Household;
   members: Member[];
   email: string;
   phone: React.ReactNode;
+  /** The Shopping card (aisle order). */
+  shopping?: React.ReactNode;
 }) {
   const router = useRouter();
   const [h, setH] = useState({
@@ -103,6 +105,8 @@ export function SettingsForm({
           <input className="input" value={h.name} onChange={(e) => setH({ ...h, name: e.target.value })} />
         </label>
       </section>
+
+      {shopping}
 
       <section className="card space-y-3 p-4">
         <div>

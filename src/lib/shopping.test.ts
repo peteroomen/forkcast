@@ -202,3 +202,10 @@ test("ready-made products aren't guessed into ingredients", () => {
   });
   assert.deepEqual(built.items.map((i) => [i.name, i.section, i.ingredient_id]), [["Costco lasagne", "frozen", null]]);
 });
+
+test("items follow the household's aisle order", () => {
+  const slots = [slot("a", "2026-11-28", "bol"), slot("b", "2026-11-29", "taco")];
+  const sections = (r: ReturnType<typeof buildLists>) => [...new Set(r.items.map((i) => i.section))];
+  assert.deepEqual(sections(buildLists({ ...base, slots })), ["produce", "meat_seafood", "dairy_eggs"]);
+  assert.deepEqual(sections(buildLists({ ...base, slots, aisleOrder: ["meat_seafood", "dairy_eggs"] })), ["meat_seafood", "dairy_eggs", "produce"]);
+});

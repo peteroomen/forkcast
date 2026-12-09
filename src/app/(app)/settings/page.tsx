@@ -1,6 +1,7 @@
 import { requireHousehold } from "@/lib/data";
 import { SettingsForm } from "./SettingsForm";
 import { PhoneSettings } from "./PhoneSettings";
+import { ShoppingSettings } from "./ShoppingSettings";
 import type { PrefsT } from "./notify-actions";
 
 export const metadata = { title: "Settings · Forkcast" };
@@ -35,6 +36,7 @@ export default async function SettingsPage() {
       members={members}
       email={user.email ?? ""}
       phone={<PhoneSettings prefs={prefs} meatFromFreezer={household.meat_from_freezer} />}
+      shopping={<ShoppingSettings aisleOrder={household.aisle_order ?? null} />}
     />
   );
 }

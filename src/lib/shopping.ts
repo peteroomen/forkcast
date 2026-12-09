@@ -7,7 +7,7 @@
  * - On a fortnight plan, fresh things for week-two meals go on a mid-fortnight top-up.
  */
 import { formatQuantity, formatUnit, nzName, scaleQuantity } from "./ingredients";
-import { SECTIONS } from "./sections";
+import { sectionOrder, sectionRank } from "./sections";
 import { addDays } from "./notifications";
 import { buildIndex, matchExact, matchIngredient, normName, type DictEntry } from "./normalise";
 
@@ -129,8 +129,6 @@ function formatFamily(family: Family, value: number): string {
   return `${formatQuantity(value, family)} ${unit}`;
 }
 
-const SECTION_ORDER = new Map<string, number>(SECTIONS.map((s, i) => [s.id, i]));
-
 export function buildLists(input: {
   slots: ShopSlot[];
   meals: ShopMeal[];
@@ -138,6 +136,8 @@ export function buildLists(input: {
   pantry: PantryEntry[];
   /** The household's ingredient dictionary. Without it, names are only tidied. */
   dictionary?: DictEntry[];
+  /** The household's aisle order (section ids); null/omitted is the default order. */
+  aisleOrder?: string[] | null;
   servings: number;
   startDate: string;
   lengthDays: number;
@@ -244,9 +244,8 @@ export function buildLists(input: {
     });
   }
 
-  items.sort((x, y) =>
-    (SECTION_ORDER.get(x.section) ?? 99) - (SECTION_ORDER.get(y.section) ?? 99) || x.name.localeCompare(y.name),
-  );
+  const order = sectionOrder(input.aisleOrder);
+  items.sort((x, y) => sectionRank(order, x.section) - sectionRank(order, y.section) || x.name.localeCompare(y.name));
 
   return {
     items,

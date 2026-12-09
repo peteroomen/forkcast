@@ -48,6 +48,8 @@ export interface ListPageData {
   lists: ShopList[];
   pantry: PantryItem[];
   mealNames: Record<string, string>;
+  /** The household's aisle order (section ids); null = default. */
+  aisleOrder: string[] | null;
 }
 
 export async function getListPage(): Promise<ListPageData> {
@@ -89,5 +91,6 @@ export async function getListPage(): Promise<ListPageData> {
     lists,
     pantry: (pantryRes.data ?? []) as PantryItem[],
     mealNames: Object.fromEntries((mealsRes.data ?? []).map((m) => [m.id, m.name])),
+    aisleOrder: household.aisle_order ?? null,
   };
 }

@@ -39,3 +39,31 @@ export function guessSection(name: string): SectionId {
   for (const [id, re] of RULES) if (re.test(n)) return id;
   return "pantry";
 }
+
+export const DEFAULT_AISLE_ORDER: string[] = SECTIONS.map((s) => s.id);
+
+/**
+ * The household's saved aisle order, made whole: known sections in the saved
+ * order first, then any it doesn't mention (a section added later) in their
+ * default place. Unknown ids and repeats are ignored.
+ */
+export function aisleSequence(aisleOrder?: readonly string[] | null): string[] {
+  const known = new Set(DEFAULT_AISLE_ORDER);
+  const seen = new Set<string>();
+  for (const id of aisleOrder ?? []) if (known.has(id) && !seen.has(id)) seen.add(id);
+  return [...seen, ...DEFAULT_AISLE_ORDER.filter((id) => !seen.has(id))];
+}
+
+/** Section id → position in the shop, for sorting. Unknown sections sort last. */
+export function sectionOrder(aisleOrder?: readonly string[] | null): Map<string, number> {
+  return new Map(aisleSequence(aisleOrder).map((id, i) => [id, i]));
+}
+
+/** Sort helper: position of a section in `order`, unknown ones last. */
+export const sectionRank = (order: Map<string, number>, section: string) => order.get(section) ?? 99;
+
+/** What to store: null when it's just the default order. */
+export function aisleOrderToSave(order: readonly string[]): string[] | null {
+  const seq = aisleSequence(order);
+  return seq.every((id, i) => id === DEFAULT_AISLE_ORDER[i]) ? null : seq;
+}
