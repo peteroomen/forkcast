@@ -4,7 +4,7 @@
  */
 
 export interface NotificationPayload {
-  kind: "tonight" | "prep" | "planning" | "produce" | "test";
+  kind: "tonight" | "prep" | "planning" | "produce" | "test" | "claim" | "claimed";
   ref: string; // de-dupe key, usually the local date it's about
   title: string;
   body: string;

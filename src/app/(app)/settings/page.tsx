@@ -14,6 +14,7 @@ const DEFAULT_PREFS: PrefsT = {
   planning: true,
   produce: true,
   planning_lead_days: 2,
+  claims: true,
 };
 
 export default async function SettingsPage() {
@@ -28,6 +29,7 @@ export default async function SettingsPage() {
         planning: data.planning,
         produce: data.produce,
         planning_lead_days: data.planning_lead_days,
+        claims: data.claims ?? true,
       }
     : DEFAULT_PREFS;
   return (

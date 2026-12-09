@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPush, type StoredSubscription } from "@/lib/push";
 import { shelfLife } from "@/lib/freshness";
+import { claimNudgesFor } from "@/lib/claim-nudges";
+import { nudgeWindowOpen } from "@/lib/nudges";
 import {
   addDays, isDue, localDate, localMinutes, planningMessage, prepMessage, produceMessage, tonightMessage,
   type NotificationPayload, type PlanContext,
@@ -83,9 +85,10 @@ export async function GET(request: Request) {
     const tonightName = ctx.meals.find((m) => m.id === todaySlot?.meal_id)?.name ?? null;
 
     const users = [...new Set(subs.filter((s) => s.household_id === hid).map((s) => s.user_id as string))];
+    const claimNudges = await claimNudgesFor(db, hid, today);
     for (const userId of users) {
       const p = prefs.data?.find((x) => x.user_id === userId) ?? {
-        morning_at: "07:30", evening_at: "19:30", tonight: true, prep: true, planning: true, produce: true, planning_lead_days: 2,
+        morning_at: "07:30", evening_at: "19:30", tonight: true, prep: true, planning: true, produce: true, planning_lead_days: 2, claims: true,
       };
       const due: NotificationPayload[] = [];
       if (p.tonight && isDue(minutes, p.morning_at)) {
@@ -106,6 +109,9 @@ export async function GET(request: Request) {
           if (n) due.push({ ...n, ref: `${n.ref}@${today}` }); // at most one nudge a day
         }
       }
+
+      // "Want a night?" once per plan, at the next tick in waking hours.
+      if ((p.claims ?? true) && nudgeWindowOpen(minutes, p.morning_at, p.evening_at)) due.push(...(claimNudges.get(userId) ?? []));
 
       const userSubs = subs.filter((s) => s.user_id === userId) as StoredSubscription[];
       for (const n of due) {

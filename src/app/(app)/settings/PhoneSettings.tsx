@@ -194,6 +194,12 @@ export function PhoneSettings({ prefs: initialPrefs, meatFromFreezer: initialMea
           title="Fresh food check"
           sub="Lettuce, herbs and the like you ticked off in the shop, the morning before they usually turn"
         />
+        <Row
+          on={prefs.claims}
+          onToggle={(v) => set("claims", v)}
+          title="Claiming nights"
+          sub="When someone claims a night to cook, and a nudge to claim one when a plan's made"
+        />
       </div>
 
       <button className="btn-ghost w-full" onClick={savePrefs} disabled={pending}>Save reminder settings</button>

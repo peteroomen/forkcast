@@ -125,8 +125,20 @@ path, otherwise the share sheet + PWA shortcut as a quick win.
   who's cooking and prep. Cooking time: Start cooking (big-text cook mode, screen
   kept awake, steps one at a time) and We had this. After the evening ends:
   tomorrow and what to take out of the freezer. Switch times in Settings.
-- **Planning nudges for Megan and Jamie**: "Want a night this fortnight?" when a
-  plan starts; Jamie gets her own login.
+- ✅ **Planning nudges, claiming nights and invites** (done):
+  - **Invites**: Settings, The household, the person icon next to anyone without a
+    login makes a single-use link (two weeks). They sign in with Google or an email
+    link and land on the Plan with the same access as everyone else. People who
+    sign in are marked in the list.
+  - **Claim a night** on the Plan for cooks other than the main one: pick a night,
+    then a meal (your own first, search for the rest). It goes straight on the plan.
+  - **Notifications**: "Want a night this fortnight?" once per plan to the other
+    cooks with a login (waking hours only, skipped if they already have a night
+    coming up), and "Megan's cooking Thursday: Butter chicken" to everyone else
+    when someone claims. One "Claiming nights" switch in each person's reminders.
+  - Still to do: the shopping list isn't rebuilt automatically after a claim (the
+    heads-up says to rebuild it). The email-link sign-in has to be opened in the
+    same browser the invite was opened in; Google is smoother.
 - ✅ **Aisle order** (done): one order for the Supermarket (Pak'nSave and
   Countdown as one; other shops use it too). "Reorder aisles" on the Shopping list
   or Settings → Shopping: drag rows by the handle or use the arrows, Save, or Reset

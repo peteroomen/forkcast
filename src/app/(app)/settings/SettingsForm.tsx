@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ChefHat, LogOut, MessageCircle, Plus, Trash2 } from "lucide-react";
+import { ChefHat, LogOut, MessageCircle, Plus, Trash2, UserCheck, UserPlus } from "lucide-react";
 import type { Household, Member } from "@/lib/types";
 import { saveSettings, signOut } from "./actions";
+import { InviteSheet } from "./InviteSheet";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const COLOURS = ["#2f6b4f", "#b5552b", "#5b5fc7", "#c18a12", "#a43f7a", "#2b7fa8", "#6b7a2f", "#8a5a44"];
@@ -34,6 +35,7 @@ export function SettingsForm({
   const [removed, setRemoved] = useState<string[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
+  const [inviting, setInviting] = useState<{ id: string; name: string } | null>(null);
 
   const upd = (key: string, patch: Partial<M>) => setMs((list) => list.map((m) => (m.key === key ? { ...m, ...patch } : m)));
 
@@ -113,7 +115,8 @@ export function SettingsForm({
           <h2 className="font-display text-lg font-semibold">The household</h2>
           <p className="text-[13px] text-muted">
             <ChefHat className="inline size-3.5" /> cooks can claim nights. <MessageCircle className="inline size-3.5" /> get a rating
-            slot at the table.
+            slot at the table. <UserCheck className="inline size-3.5" /> signs in.{" "}
+            <UserPlus className="inline size-3.5" /> send them a link to sign in too.
           </p>
         </div>
         <ul className="space-y-2">
@@ -139,6 +142,20 @@ export function SettingsForm({
               >
                 <MessageCircle className="size-4" />
               </button>
+              {m.user_id ? (
+                <span className="grid size-9 shrink-0 place-items-center text-brand" title="Signs in" aria-label={`${m.name} signs in`} role="img">
+                  <UserCheck className="size-4" />
+                </span>
+              ) : m.id ? (
+                <button
+                  className="grid size-9 shrink-0 place-items-center rounded-lg border border-line text-muted"
+                  onClick={() => setInviting({ id: m.id!, name: m.name })}
+                  aria-label={`Invite ${m.name}`}
+                  title="Invite"
+                >
+                  <UserPlus className="size-4" />
+                </button>
+              ) : null}
               {!m.user_id && (
                 <button
                   className="grid size-9 shrink-0 place-items-center text-muted hover:text-accent"
@@ -164,6 +181,8 @@ export function SettingsForm({
           <Plus className="size-4" /> Add a person
         </button>
       </section>
+
+      {inviting && <InviteSheet memberId={inviting.id} name={inviting.name} onClose={() => setInviting(null)} />}
 
       <div className="flex items-center gap-3">
         <button className="btn-primary flex-1" onClick={save} disabled={pending}>

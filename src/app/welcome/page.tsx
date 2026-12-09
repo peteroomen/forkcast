@@ -1,10 +1,14 @@
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { getContext } from "@/lib/data";
 import { Logo } from "@/components/Logo";
 
 export default async function Welcome() {
   const { household, user } = await getContext();
   if (household) redirect("/plan");
+  // Signed in from an invite link but sent elsewhere: finish joining first.
+  const next = decodeURIComponent((await cookies()).get("fc_next")?.value ?? "");
+  if (next.startsWith("/join/")) redirect(next);
   return (
     <main className="flex min-h-dvh items-center justify-center px-4">
       <div className="card w-full max-w-sm p-6">

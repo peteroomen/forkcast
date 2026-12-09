@@ -33,7 +33,8 @@ export async function middleware(request: NextRequest) {
   if (!session && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    url.search = "";
+    // An invite link comes back to itself after signing in.
+    url.search = path.startsWith("/join/") ? `?next=${encodeURIComponent(path)}` : "";
     return NextResponse.redirect(url);
   }
   return response;

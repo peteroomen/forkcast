@@ -46,6 +46,7 @@ const Prefs = z.object({
   planning: z.boolean(),
   produce: z.boolean(),
   planning_lead_days: z.number().int().min(0).max(7),
+  claims: z.boolean(),
 });
 export type PrefsT = z.infer<typeof Prefs>;
 

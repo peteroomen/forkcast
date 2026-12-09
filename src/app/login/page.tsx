@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Logo } from "@/components/Logo";
@@ -10,6 +10,12 @@ export default function LoginPage() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [joining, setJoining] = useState(false);
+
+  // Arriving from an invite (/join/<token>): come back there after signing in.
+  useEffect(() => {
+    setJoining(rememberNext().startsWith("/join/"));
+  }, []);
 
   async function google() {
     setError(null);
@@ -26,7 +32,8 @@ export default function LoginPage() {
     setLoading(true);
     const { error } = await createClient().auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: false },
+      // Only an invite can make a new account.
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: rememberNext().startsWith("/join/") },
     });
     setLoading(false);
     if (error) setError(error.message);
@@ -37,7 +44,9 @@ export default function LoginPage() {
     <main className="flex min-h-dvh items-center justify-center px-4">
       <div className="card w-full max-w-sm p-6">
         <Logo />
-        <p className="mt-2 mb-6 text-[15px] text-muted">Dinner, sorted a fortnight at a time.</p>
+        <p className="mt-2 mb-6 text-[15px] text-muted">
+          {joining ? "You've been invited to a household. Sign in to join it." : "Dinner, sorted a fortnight at a time."}
+        </p>
 
         <button onClick={google} className="btn-ghost w-full">
           <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
@@ -74,4 +83,19 @@ export default function LoginPage() {
       </div>
     </main>
   );
+}
+
+/**
+ * Where to go after signing in (`?next=`), kept in a short-lived cookie that
+ * /auth/callback reads. A cookie rather than a query on the redirect URL, so
+ * Supabase's redirect allow-list doesn't need to change.
+ */
+function rememberNext(): string {
+  const next = new URLSearchParams(window.location.search).get("next") ?? "";
+  if (!next.startsWith("/") || next.startsWith("//")) {
+    document.cookie = "fc_next=; path=/; max-age=0";
+    return "";
+  }
+  document.cookie = `fc_next=${encodeURIComponent(next)}; path=/; max-age=3600; samesite=lax`;
+  return next;
 }

@@ -8,16 +8,21 @@ import { addDays, dayLabel } from "@/lib/notifications";
 import { createPlan } from "./actions";
 import { PlanEditor } from "./PlanEditor";
 import { TonightCard, type TonightSettings } from "./TonightCard";
+import { ClaimNight, useClaimOverlay } from "./ClaimNight";
 
 export function PlanScreen({
-  data, members, cycleLength, tonight, serverMinutes,
+  data: serverData, members, cycleLength, tonight, serverMinutes, meId = null,
 }: {
   data: PlanPageData;
+  /** The signed-in person's member id, if they're one of the household. */
+  meId?: string | null;
   members: Member[];
   cycleLength: 7 | 14;
   tonight: TonightSettings;
   serverMinutes: number;
 }) {
+  const claims = useClaimOverlay(serverData);
+  const data = claims.data;
   const { plans, today } = data;
   const currentIdx = plans.findIndex((p) => p.start_date <= today && addDays(p.start_date, p.length_days) > today);
   const [tab, setTab] = useState(Math.max(0, currentIdx));
@@ -59,7 +64,9 @@ export function PlanScreen({
         />
       )}
 
-      {plan && <PlanEditor key={plan.id} plan={plan} data={data} members={members} />}
+      <ClaimNight overlay={claims} members={members} meId={meId} />
+
+      {plan && <PlanEditor key={`${plan.id}:${claims.rev}`} plan={plan} data={data} members={members} />}
     </div>
   );
 }
