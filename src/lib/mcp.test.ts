@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { identity } from "./mcp/auth";
+import { createServer } from "./mcp/server";
+
+const user = "11111111-1111-4111-8111-111111111111";
+
+test("only explicitly mapped subjects with a read grant are admitted", () => {
+  const mapping = JSON.stringify({ alice: user });
+  const scope = "forkcast:read";
+  assert.equal(identity({ sub: "bob", scope }, mapping), null);
+  assert.equal(identity({ sub: "alice", scope: "other" }, mapping), null);
+  assert.equal(identity({ sub: "alice", scope }, mapping)?.user, user);
+});
+
+test("read-only clients discover read tools and reject invalid ranges", async () => {
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  const server = createServer(user, ["forkcast:read"]);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  try {
+    const { tools } = await client.listTools();
+    assert.ok(tools.some(t => t.name === "get_plan"));
+    assert.ok(tools.every(t => t.annotations?.readOnlyHint));
+    assert.equal((await client.callTool({ name: "get_plan", arguments: { days: 100 } })).isError, true);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

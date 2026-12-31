@@ -5,6 +5,7 @@ type CookieToSet = { name: string; value: string; options?: CookieOptions };
 
 /** Refreshes the Supabase session and gates everything except /login and /auth. */
 export async function middleware(request: NextRequest) {
+  if (["/api/mcp", "/.well-known/oauth-protected-resource/api/mcp"].includes(request.nextUrl.pathname)) return NextResponse.next();
   let response = NextResponse.next({ request });
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
