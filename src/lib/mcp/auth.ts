@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { z } from "zod";
 
-export const scopes = ["forkcast:read"];
+export const scopes = ["forkcast:read", "forkcast:write"];
 export const metadataPath = "/.well-known/oauth-protected-resource/api/mcp";
 
 export function metadata() {

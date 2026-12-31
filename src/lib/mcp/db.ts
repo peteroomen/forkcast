@@ -13,16 +13,18 @@ export async function transaction<T>(user: string, action: (sql: Tx, home: House
   pool ??= postgres(process.env.MCP_DATABASE_URL, {
     prepare: false, max: 3, idle_timeout: 20, ssl: "verify-full",
   });
-  return pool.begin(async sql => {
-    await sql`set local role authenticated`;
-    await sql`set local search_path = forkcast, pg_catalog`;
-    await sql`set local statement_timeout = '5s'`;
-    await sql`select set_config('request.jwt.claim.sub', ${user}, true)`;
-    const homes = await sql<Household[]>`
-      select h.* from households h join household_users u on h.id = u.household_id where u.user_id = ${user}`;
-    if (homes.length !== 1) throw new InputError("Expected membership in one household.");
-    return action(sql, homes[0]);
-  });
+  return pool.begin(sql => asUser(sql, user, action));
+}
+
+export async function asUser<T>(sql: Tx, user: string, action: (sql: Tx, home: Household) => Promise<T>) {
+  await sql`set local role authenticated`;
+  await sql`set local search_path = forkcast, pg_catalog`;
+  await sql`set local statement_timeout = '5s'`;
+  await sql`select set_config('request.jwt.claim.sub', ${user}, true)`;
+  const homes = await sql<Household[]>`
+    select h.* from households h join household_users u on h.id = u.household_id where u.user_id = ${user}`;
+  if (homes.length !== 1) throw new InputError("Expected membership in one household.");
+  return action(sql, homes[0]);
 }
 
 export async function library(sql: Tx, home: Household) {
