@@ -69,6 +69,8 @@ const KIND_ORDER = { main: 0, adhoc: 1, top_up: 2 };
 export function settleList(bought: NewLot[], list: ListLine[], boughtOn: string): ListUpdate {
   const byThing = new Map<string, NewLot[]>();
   for (const lot of bought) byThing.set(stockKey(lot), [...(byThing.get(stockKey(lot)) ?? []), lot]);
+  // A line typed by hand may not be linked to the dictionary, so it matches by name.
+  const named = new Map(bought.map((lot) => [normName(lot.name), stockKey(lot)]));
   const open = list
     .filter((l) => l.list_kind !== "top_up" || !l.shop_on || l.shop_on <= addDays(boughtOn, 2))
     .sort((a, b) => KIND_ORDER[a.list_kind] - KIND_ORDER[b.list_kind]);
@@ -76,7 +78,7 @@ export function settleList(bought: NewLot[], list: ListLine[], boughtOn: string)
   const out: ListUpdate = { tick: [], partly: [] };
   const settled = new Set<string>();
   for (const line of open) {
-    const key = [line.ingredient_id, normName(line.name)].find((k): k is string => k !== null && byThing.has(k));
+    const key = line.ingredient_id && byThing.has(line.ingredient_id) ? line.ingredient_id : named.get(normName(line.name));
     if (!key || settled.has(key)) continue;
     settled.add(key);
     const need = line.need_amount === null ? null : line.need_amount - (line.have_amount ?? 0);
