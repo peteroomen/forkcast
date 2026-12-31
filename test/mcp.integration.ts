@@ -51,10 +51,22 @@ test("MCP round trip against a disposable migrated database", async () => {
         const away = await reviewReceipt(tx, home, receiptInput.parse({ receipt_id: receipt }));
         assert.deepEqual(away.lots.map(l => [l.name, l.have]), [["Mince", "500g"]]);
         assert.deepEqual([away.tick.map(t => t.name), away.partly.map(p => p.have_amount), away.still_needed], [["Soap"], [500], ["Mince"]]);
+        assert.deepEqual({ ...away.partly[0], id: "" }, { id: "", name: "Mince", have_amount: 500, need_amount: 800, unit: "g", remaining: 300, summary: "500g of 800g, 300g still to buy" });
         assert.deepEqual(away.left_out.map(l => l.name), ["Soap"]);
         await assert.rejects(reviewReceipt(tx, home, receiptInput.parse({ receipt_id: receipt, keep: [user.id] })), /aren't on this receipt/);
         const awayId = await remember(tx, home, away);
         const lateId = await remember(tx, home, away);
+        // A second scan has its own IDs, so only Tide's flag gives it away: before the preview, or after.
+        const flag = async (reason: string | null) => {
+          await tx`reset role`;
+          await tx`update public.receipts set review_reason=${reason} where id=${receipt}`;
+          await tx`set local role authenticated`;
+        };
+        await flag("duplicate");
+        await assert.rejects(reviewReceipt(tx, home, receiptInput.parse({ receipt_id: receipt })), /already scanned/);
+        await assert.rejects(apply(tx, home, awayId), /already scanned/);
+        assert.equal((await reviewReceipt(tx, home, receiptInput.parse({ receipt_id: receipt, skip: true }))).lots.length, 0);
+        await flag(null);
         const putBy = await apply(tx, home, awayId);
         assert.deepEqual(putBy, { added: 1, ticked: 1, still_needed: ["Mince"] });
         assert.deepEqual(await apply(tx, home, awayId), putBy);

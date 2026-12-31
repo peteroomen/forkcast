@@ -4,6 +4,7 @@ import type { Household } from "../types";
 import { addDays, localDate } from "../notifications";
 import { buildIndex, type DictEntry } from "../normalise";
 import { planPutAway, receiptLines, type OpenItem, type ReceiptItem } from "../receipts";
+import { formatAmount } from "../shopping";
 import { lotLabel } from "../stock";
 import { InputError, type Tx } from "./db";
 
@@ -32,9 +33,11 @@ export async function waitingReceipts(sql: Tx, home: Household) {
 export async function reviewReceipt(sql: Tx, home: Household, input: z.infer<typeof receiptInput>) {
   await requireTide(sql);
   const id = input.receipt_id;
-  const [receipt] = await sql`select store, coalesce(purchased_on, (created_at at time zone ${home.timezone})::date)::text bought_on
+  const [receipt] = await sql`select store, review_reason, coalesce(purchased_on, (created_at at time zone ${home.timezone})::date)::text bought_on
     from public.receipts where id=${id} and status='ready'`;
   if (!receipt) throw new InputError("Receipt not found.");
+  if (receipt.review_reason === "duplicate" && !input.skip)
+    throw new InputError("This looks like a receipt that was already scanned, so putting it away could count the shopping twice. Ask the person to check it in Tide first. If it is a second scan, preview it with skip.");
   if ((await sql`select 1 from receipt_imports where receipt_id=${id}`).length) throw new InputError("This one has already been put away.");
   if (input.skip) return { kind: "receipt" as const, input, store: receipt.store as string | null, lots: [], tick: [], partly: [], left_out: [], hard_to_read: [], still_needed: [] };
 
@@ -50,12 +53,18 @@ export async function reviewReceipt(sql: Tx, home: Household, input: z.infer<typ
     from shopping_items i join shopping_lists l on l.id=i.list_id
     where l.household_id=${home.id} and l.status='open' and not i.checked and not i.have order by l.created_at, i.sort_order, i.id`;
   const plan = planPutAway(lines, keep, [...open], receipt.bought_on);
-  const name = (itemId: string) => open.find(i => i.id === itemId)!.name;
+  const listed = (itemId: string) => open.find(i => i.id === itemId)!;
   return {
     kind: "receipt" as const, input, store: receipt.store as string | null,
     lots: plan.lots.map(l => ({ ...l, have: lotLabel(l) })),
-    tick: plan.tick.map(i => ({ id: i, name: name(i) })),
-    partly: plan.partly.map(p => ({ ...p, name: name(p.id) })),
+    tick: plan.tick.map(i => ({ id: i, name: listed(i).name })),
+    // Bought some, but not enough: what the list wants, what there is now and what's left to buy.
+    partly: plan.partly.map(({ id, have_amount }) => {
+      const { name, need_amount, need_unit } = listed(id);
+      const remaining = Math.max(0, need_amount! - have_amount);
+      return { id, name, have_amount, need_amount, unit: need_unit, remaining,
+        summary: `${formatAmount(have_amount, need_unit)} of ${formatAmount(need_amount!, need_unit)}, ${formatAmount(remaining, need_unit)} still to buy` };
+    }),
     // So the person can say "keep the cheese too".
     left_out: lines.filter(l => !keep.has(l.item.id)).map(l => ({ id: l.item.id, name: l.lot.name, printed: l.item.raw_text, kind: l.item.kind })),
     hard_to_read: lines.filter(l => l.item.unsure).map(l => l.item.raw_text),
