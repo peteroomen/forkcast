@@ -15,10 +15,14 @@ export const mealInput = z.object({
   effort: z.enum(["quick","medium","project"]).default("medium"),
   servings: z.number().int().min(1).max(30).optional(),
   total_minutes: z.number().int().positive().max(2000).optional(),
-  protein: text(40), cuisine: text(40),
+  protein: z.enum(["beef","chicken","pork","lamb","fish","seafood","vegetarian","mixed"]).optional(),
+  cuisine: text(40),
   notes: text(2000), method: text(10000), prep_note: text(300),
   source_url: z.string().url().max(2000).regex(/^https?:\/\//i, "Use an http or https link").optional(),
-  batch_friendly: z.boolean().default(false),
+  prep_lead_hours: z.number().int().min(0).max(168).optional().describe("How far ahead prep_note must start. 12 or more reminds the evening before"),
+  weeknight_ok: z.boolean().optional().describe("Defaults to false for projects or over 60 minutes"),
+  batch_friendly: z.boolean().default(false).describe("Makes good leftovers"),
+  fresh_heavy: z.boolean().default(false).describe("Needs fresh produce, so plan it early"),
   cook_member_ids: z.array(z.string().uuid()).max(30).default([]),
   ingredients: z.array(z.object({
     text: z.string().trim().min(1).max(200), optional: z.boolean().default(false),
@@ -39,7 +43,8 @@ export async function reviewMeal(sql: Tx, home: Household, input: NewMeal) {
   const lines = input.ingredients.map(i => ({ ...i, section: guessSection(parseIngredient(i.text).name) }));
   const ingredients = ingredientRows(lines, { household_id: home.id, meal_id: "", variation_id: null }, buildIndex(dictionary))
     .map(({ household_id, meal_id, ...row }) => row);
-  return { kind: "meal" as const, input, ingredients };
+  const weeknight_ok = input.weeknight_ok ?? (input.effort !== "project" && (input.total_minutes ?? 0) <= 60);
+  return { kind: "meal" as const, input: { ...input, weeknight_ok }, ingredients };
 }
 
 export type MealReview = Awaited<ReturnType<typeof reviewMeal>>;

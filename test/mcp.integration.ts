@@ -21,6 +21,7 @@ test("MCP round trip against a disposable migrated database", async () => {
       await sql`insert into forkcast.meal_ingredients (household_id,meal_id,name,quantity,unit)
         values (${h},${meal.id},'Mince',600,'g')`;
       await asUser(sql, user.id, async (tx, home) => {
+        const [cook] = await tx`insert into members (household_id,name,is_cook) values (${h},'Cook',true) returning id`;
         const rice = mealInput.parse({ name: "Cajun Sausage Rice", cook_member_ids: [],
           ingredients: [{ text: "500 g sausages" }, { text: "1 lemon", optional: true }] });
         const proposal = await reviewMeal(tx, home, rice);
@@ -35,6 +36,23 @@ test("MCP round trip against a disposable migrated database", async () => {
           { name: "lemon", quantity: 1, unit: null, optional: true },
         ]);
         await assert.rejects(apply(tx, home, stalePreview), /already saved/);
+        const stew = mealInput.parse({ name: "Test Stew", kind: "recipe", effort: "medium", servings: 6, total_minutes: 180,
+          protein: "pork", cuisine: "Mexican", notes: "Mild", method: "Simmer", prep_note: "Marinate", prep_lead_hours: 12,
+          source_url: "https://example.com/stew", batch_friendly: true, fresh_heavy: true, cook_member_ids: [cook.id] });
+        const { meal_id } = await apply(tx, home, await remember(tx, home, await reviewMeal(tx, home, stew)));
+        const [full] = await tx`select kind, effort, servings, total_minutes, protein, cuisine, notes, method, prep_note,
+          prep_lead_hours, source_url, batch_friendly, fresh_heavy, weeknight_ok, created_by from meals where id=${meal_id}`;
+        const { name: _name, course: _course, ingredients: _none, cook_member_ids, ...expected } = stew;
+        assert.deepEqual({ ...full }, { ...expected, weeknight_ok: false, created_by: user.id });
+        assert.deepEqual((await tx`select member_id from meal_cooks where meal_id=${meal_id}`).map(c => c.member_id), cook_member_ids);
+        const weeknight = async (extra: object) =>
+          (await reviewMeal(tx, home, mealInput.parse({ name: "New", ...extra }))).input.weeknight_ok;
+        assert.equal(await weeknight({}), true);
+        assert.equal(await weeknight({ total_minutes: 60 }), true);
+        assert.equal(await weeknight({ effort: "project" }), false);
+        assert.equal(await weeknight({ total_minutes: 180, weeknight_ok: true }), true);
+        await tx`delete from meals where id=${meal_id}`;
+        await tx`delete from members where id=${cook.id}`;
         // Keep the new meal out of the dinner suggestions checked below.
         await tx`update meals set archived=true where id=${added.meal_id}`;
         const today = localDate(new Date(), home.timezone);
