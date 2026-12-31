@@ -37,3 +37,9 @@ test("a repeated ingredient counts once even across shops", () => {
   assert.equal(allocate(list, []).purchases, 1);
   assert.equal(allocate(list, [{ name: "Mince", unit: "g", amount: 700 }]).buy[0].remaining, 500);
 });
+
+test("unmatched stock is returned for clarification", () => {
+  const frozen = { name: "Frozen mince", amount: 1, unit: "kg" };
+  assert.deepEqual(allocate(dinners([600]), [frozen]).unmatched, [frozen]);
+  assert.deepEqual(allocate(dinners([600]), [{ ...frozen, name: "Mince" }]).unmatched, []);
+});

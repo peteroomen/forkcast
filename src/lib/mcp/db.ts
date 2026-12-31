@@ -26,9 +26,9 @@ export async function transaction<T>(user: string, action: (sql: Tx, home: House
   });
 }
 
-export async function library(sql: Tx, home: Household) {
-  const meals = await sql<(PlanMeal & { servings: number | null })[]>`
-    select m.id, m.name, m.kind, m.course, m.effort, m.total_minutes, m.weeknight_ok, m.fresh_heavy,
+export async function library(sql: Tx, home: Household, planned: string[] = []) {
+  const meals = await sql<(PlanMeal & { archived: boolean; servings: number | null })[]>`
+    select m.id, m.name, m.archived, m.kind, m.course, m.effort, m.total_minutes, m.weeknight_ok, m.fresh_heavy,
       m.batch_friendly, m.protein, m.cuisine, m.target_interval_days, m.prep_note, m.prep_lead_hours,
       m.servings, s.days_since, s.avg_rating::float, s.latest_make_again,
       array(select c.member_id from meal_cooks c where c.meal_id=m.id) cook_ids,
@@ -36,7 +36,7 @@ export async function library(sql: Tx, home: Household) {
       coalesce((select json_agg(json_build_object('id',v.id,'name',v.name) order by v.sort_order)
         from meal_variations v where v.meal_id=m.id and not v.archived),'[]') variations
     from meals m join meal_stats s on s.meal_id=m.id
-    where m.household_id=${home.id} and not m.archived order by m.name, m.id`;
+    where m.household_id=${home.id} and (not m.archived or m.id = any(${planned}::uuid[])) order by m.name, m.id`;
   const ingredients = await sql<ShopIngredient[]>`
     select meal_id, variation_id, name, quantity::float, unit, section, optional, ingredient_id
     from meal_ingredients where household_id=${home.id} order by sort_order, id`;
