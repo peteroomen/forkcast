@@ -8,6 +8,7 @@ import { previousPath } from "./NavHistory";
 const LABELS: [RegExp, string][] = [
   [/^\/plan/, "Plan"],
   [/^\/list\/pantry/, "Pantry"],
+  [/^\/list\/stock/, "In the house"],
   [/^\/list/, "Shopping"],
   [/^\/library\/[^/]+$/, "Meal"],
   [/^\/library/, "Meals"],
