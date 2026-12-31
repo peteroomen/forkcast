@@ -45,6 +45,7 @@ export async function putAway(id: string, chosen: string[]): Promise<PutAway | F
   const { supabase, household } = await requireHousehold();
   const review = await getReceiptReview(id);
   if (!review) return { ok: false, error: "Receipt not found" };
+  if (review.duplicate) return { ok: false, error: "This looks like a receipt you already scanned. Check it in Tide first." };
   const { data: open, error: listError } = await supabase
     .from("shopping_lists")
     .select("kind, shop_on, shopping_items(id, name, ingredient_id, need_amount, need_unit, have_amount, checked, have, meal_ids)")
