@@ -46,6 +46,14 @@ test("the same mince can't cover two lists", () => {
   assert.deepEqual(listFromStock([need(1000), need(1)], [lot("m")], date)[1], null);
 });
 
+test("an overdue lot isn't used up in place of the fresh one", () => {
+  const lots = [lot("old", { amount: 500, check_on: "2030-01-05" }), lot("new", { amount: 500, added_on: "2030-01-08" })];
+  assert.deepEqual(listFromStock([need(500), need(500)], lots, date), [
+    { have: true, have_amount: 500, needs_check: false },
+    { have: false, have_amount: null, needs_check: true },
+  ]);
+});
+
 test("doubtful stock asks, and every-shop things stay listed", () => {
   assert.equal(listFromStock([need(100)], [lot("m", { check_on: "2030-01-01" })], date)[0]?.needs_check, true);
   assert.equal(listFromStock([need(100, { source: "regular" })], [lot("m")], date)[0], null);

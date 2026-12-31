@@ -81,6 +81,18 @@ export function lotFromText(text: string, index: Index, today: string): NewLot |
   return { ingredient_id: entry?.id ?? null, name: name.slice(0, 120), section, amount, unit, packs, check_on: checkDate(entry, section, today), added_on: today };
 }
 
+/**
+ * A lot retyped by hand. It keeps its age. The same thing also keeps its check
+ * date (and any "still good"); a different thing gets one from when it was added.
+ */
+export function retypedLot(was: NewLot, text: string, index: Index): NewLot | null {
+  const lot = lotFromText(text, index, was.added_on);
+  if (!lot) return null;
+  // Half the weight is half the tins.
+  const packs = lot.packs ?? (was.packs && was.amount && lot.amount && was.unit === lot.unit ? (was.packs * lot.amount) / was.amount : null);
+  return { ...lot, packs, check_on: stockKey(was) === stockKey(lot) ? was.check_on : lot.check_on };
+}
+
 /** How much of [unit] a lot holds, or null when they can't be compared ("753g onions" for "2 onions"). */
 function measure(lot: NewLot, unit: string | null): number | null {
   if (unit === "g" || unit === "ml" || unit === "count") return lot.unit === unit ? lot.amount : null;
@@ -191,7 +203,8 @@ export function listFromStock(
     if (got.state === "check") return { have: false, have_amount: null, needs_check: true };
     const used = item.need_amount === null ? null : Math.min(item.need_amount, got.have ?? 0);
     if (used) {
-      const changes = new Map(consume(left, [{ key, amount: used, unit: item.need_unit }]).map((c) => [c.id, c.left]));
+      // Only what counted as cover: an overdue lot must not be "used" in place of a fresh one.
+      const changes = new Map(consume(left.filter((l) => !isStale(l, today)), [{ key, amount: used, unit: item.need_unit }]).map((c) => [c.id, c.left]));
       left = left.flatMap((l) => (!changes.has(l.id) ? [l] : changes.get(l.id) ? [{ ...l, ...changes.get(l.id)! }] : []));
     }
     return { have: got.state === "full", have_amount: used, needs_check: false };

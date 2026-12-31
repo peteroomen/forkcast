@@ -41,6 +41,10 @@ export async function getReceiptInbox(): Promise<ReceiptHead[]> {
 
 export interface ReceiptReview {
   receipt: ReceiptHead & { status: string };
+  /** Tide thinks it was scanned before, so putting it away could count the shopping twice. */
+  duplicate: boolean;
+  /** Where to say it's a different shop. */
+  tideLink: string | null;
   lines: ReceiptLine[];
   done: boolean;
 }
@@ -50,7 +54,7 @@ export async function getReceiptReview(id: string): Promise<ReceiptReview | null
   const { supabase, household } = await requireHousehold();
   const tide = supabase.schema("public");
   const [receipt, items, done, dictionary] = await Promise.all([
-    tide.from("receipts").select(`${HEAD}, status`).eq("id", id).maybeSingle(),
+    tide.from("receipts").select(`${HEAD}, status, review_reason`).eq("id", id).maybeSingle(),
     tide.from("receipt_items").select("id, raw_text, name, quantity, size_amount, size_unit, kind, unsure").eq("receipt_id", id).order("position"),
     supabase.from("receipt_imports").select("receipt_id").eq("receipt_id", id).maybeSingle(),
     getDictionary(supabase, household.id),
@@ -58,8 +62,11 @@ export async function getReceiptReview(id: string): Promise<ReceiptReview | null
   if (receipt.error || items.error) throw new Error("Couldn't load the receipt");
   if (!receipt.data) return null;
   const boughtOn = receipt.data.purchased_on ?? localDate(new Date(receipt.data.created_at), household.timezone);
+  const url = tideUrl();
   return {
     receipt: receipt.data,
+    duplicate: receipt.data.review_reason === "duplicate",
+    tideLink: url && `${url}/receipts/${id}`,
     lines: receiptLines(items.data as ReceiptItem[], buildIndex(dictionary), boughtOn),
     done: done.data !== null,
   };

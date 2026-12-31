@@ -158,6 +158,19 @@ test("MCP round trip against a disposable migrated database", async () => {
         const first = { date: today, meal_id: meal.id, notes: "More herbs", ratings: [{ member_id: a.id, rating: 1 }] };
         const feedback = await reviewFeedback(tx, home, first);
         assert.deepEqual(feedback.defaults, { variation_id: variant.id, cook_member_id: a.id });
+        // A failure part-way leaves the dinner untaken and the stock whole, so it can be tried again.
+        await tx`insert into meal_log (household_id,date,meal_id) values (${h},${addDays(today, -40)},${meal.id})`;
+        const [old] = await tx`select id from meal_log where date=${addDays(today, -40)}`;
+        const [lot] = await stock(tx, home);
+        const taking = { id: lot.id, gone: false, amount: 1, packs: null, was_amount: lot.amount, was_packs: null };
+        const take = (changes: object[]) => tx`select take_dinner_from_stock(${old.id}, ${JSON.stringify(changes)}::text::jsonb) taken`;
+        await assert.rejects(tx.savepoint(() => take([taking, { ...taking, was_amount: 7 }])), /Stock changed/);
+        assert.equal((await stock(tx, home))[0].amount, lot.amount);
+        assert.equal((await tx`select stock_used from meal_log where id=${old.id}`)[0].stock_used, false);
+        assert.equal((await take([{ ...taking, amount: lot.amount }]))[0].taken, true);
+        assert.equal((await take([{ ...taking, amount: 1 }]))[0].taken, false);
+        assert.equal((await stock(tx, home))[0].amount, lot.amount);
+        await tx`delete from meal_log where id=${old.id}`;
         await apply(tx, home, await remember(tx, home, feedback));
         const recent = await reviewPlan(tx, home, { ...input, edits: [] }, false);
         assert.deepEqual(recent.options[0].unfilled, [start]);
