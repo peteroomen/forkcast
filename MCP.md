@@ -20,7 +20,7 @@ For the Supabase pooler, set `MCP_DATABASE_CA` to the project's trusted root CA 
 As an alternative to OAuth for Claude Code and Codex, set the same origin and database variables plus `MCP_PERSONAL_ACCESS` on production only. For each client generate a distinct random 32-byte token prefixed with `fkc_`. Store the full bearer token only in that client's private configuration. Set the server variable to a JSON object keyed by the lowercase SHA-256 hex digest of each complete token, with values shaped like `{"user":"<Supabase user UUID>","grants":["forkcast:read"]}`. Remove a digest and redeploy to revoke that client. These tokens do not expire automatically.
 ## Freezer-first preview
 
-Ask for a plan using two 500 g packs of mince and an unknown amount of peas. Supply the exact plan start, dates to fill, any deliberate edits, and stock for this conversation only. Mark quick nights busy. The search keeps four partial plans per step and returns up to two alternatives. It counts distinct required purchases over both shops, excluding automatic regulars and optional ingredients. Check uncertain quantities and missing recipes before relying on the estimate. No inventory or shopping list is saved.
+Ask for a plan using two 500 g packs of mince and an unknown amount of peas. Supply the exact plan start, dates to fill, any deliberate edits, and stock for this conversation only. Mark quick nights busy. The search keeps four partial plans per step and returns up to two alternatives. It counts distinct required purchases over both shops, excluding automatic regulars and optional ingredients. Check uncertain quantities and missing recipes before relying on the estimate. Nothing is saved from that preview.
 
 ## Saving plans, meals and dinner feedback
 
@@ -28,7 +28,8 @@ Apply `0017_mcp_previews.sql` before enabling writes. Keep `forkcast_private` ou
 
 - “Fill Monday and Tuesday, leave Friday alone.” Review the proposed slots and shopping estimate. “Save option two.” The selected preview creates a draft or updates only the changed nights. Check the plan link. Refresh open tabs to see changes.
 - “Last night's pie was a hit with Alex, neutral for Sam. Make it again, with more herbs.” Check the logged meal, people, existing note and proposed changes before confirming. A different meal already logged for that date must be corrected in the app. Unmentioned ratings survive.
+- “We’ve got 1.4 kg of mince and two tins of tomatoes.” Check the parsed amounts before confirming. Plans then use saved stock unless the request gives its own. Logging a dinner takes its measured ingredients out once.
 - “Save last night’s Cajun sausage rice.” Check the name, servings and parsed ingredients before confirming. This adds a new meal only. A name already in the library is refused; edit that meal in the app.
-- Each preview belongs to one user and household. Its ID expires after 15 minutes and doubles as the retry key. Expired rows are removed on that user's next preview. Rows contain plan, meal or feedback data and the saved result. Freezer input stays out of the database.
+- Each preview belongs to one user and household. Its ID expires after 15 minutes and doubles as the retry key. Expired rows are removed on that user's next preview. Rows contain plan, meal, stock or feedback data and the saved result. Food listed only for one plan preview stays out of the database.
 
 Run `node --import tsx --test test/mcp.integration.ts` only against a disposable migrated database via PGHOST, PGPORT, PGUSER and PGDATABASE. The test needs owner permissions for fixtures and a temporary constraint. It rolls back its transaction.

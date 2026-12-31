@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { asUser } from "../src/lib/mcp/db";
 import { apply, remember, reviewPlan } from "../src/lib/mcp/save";
 import { reviewFeedback } from "../src/lib/mcp/feedback";
+import { reviewStock, stock, stockInput } from "../src/lib/mcp/stock";
 import { mealInput, reviewMeal } from "../src/lib/mcp/meal";
 import { addDays, localDate } from "../src/lib/notifications";
 
@@ -68,6 +69,16 @@ test("MCP round trip against a disposable migrated database", async () => {
         assert.equal(saved.slots.length, 7);
         assert.equal(saved.slots[1].leftovers_of_slot_id, saved.slots[0].id);
         assert.deepEqual(await apply(tx, home, id), saved);
+        // Saved stock is used when none is given, and an empty list means an empty house.
+        const addMince = await reviewStock(tx, home, stockInput.parse({ add: ["1 kg mince"] }));
+        const addId = await remember(tx, home, addMince);
+        assert.deepEqual(await apply(tx, home, addId), { added: 1, removed: 0 });
+        await apply(tx, home, addId);
+        assert.equal((await stock(tx, home)).length, 1);
+        const remaining = async (extra: object) =>
+          (await reviewPlan(tx, home, { start, fill: [], edits: [], ...extra }, false)).baseline.buy[0].remaining;
+        assert.equal(await remaining({}), 200);
+        assert.equal(await remaining({ stock: [] }), 1200);
         const edit = { ...input, fill: [], edits: [{ date: start, note: "Early" }] };
         const change = await reviewPlan(tx, home, edit, true);
         const stale = await reviewPlan(tx, home, edit, true);
@@ -109,8 +120,14 @@ test("MCP round trip against a disposable migrated database", async () => {
         assert.deepEqual(recent.options[0].unfilled, [start]);
         const [logged] = await tx`select variation_id, cook_member_id from meal_log where date=${today}`;
         assert.deepEqual(logged, feedback.defaults);
+        const [mince] = await stock(tx, home);
+        assert.equal(mince.amount, 400);
         const next = await reviewFeedback(tx, home, { date: today, meal_id: meal.id, ratings: [{ member_id: b.id, rating: 0 }] });
         await apply(tx, home, await remember(tx, home, next));
+        assert.equal((await stock(tx, home))[0].amount, 400);
+        const gone = await reviewStock(tx, home, stockInput.parse({ remove: [mince.id] }));
+        await apply(tx, home, await remember(tx, home, gone));
+        assert.equal((await stock(tx, home)).length, 0);
         const final = await reviewFeedback(tx, home, first);
         assert.equal(final.before?.ratings.length, 2);
         assert.equal((await tx`select notes from meal_log where id=${final.before!.id}`)[0].notes, first.notes);

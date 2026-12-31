@@ -162,6 +162,7 @@ export function ListScreen({ data, receipts }: { data: ListPageData; receipts?: 
   const checks = planLists
     .flatMap((l) => l.items.filter((i) => i.needs_check))
     .sort((a, b) => sectionRank(order, a.section) - sectionRank(order, b.section) || a.sort_order - b.sort_order);
+  const stocked = planLists.flatMap((l) => l.items.filter((i) => i.have && i.from_stock)).map((i) => i.name);
   const assumed = data.pantry.filter((p) => p.tier === "always").map((p) => p.name);
 
   return (
@@ -318,6 +319,11 @@ export function ListScreen({ data, receipts }: { data: ListPageData; receipts?: 
         onFinish={(l) => void finishList(l.id)}
       />
 
+      {stocked.length > 0 && (
+        <p className="mt-6 text-[13px] text-muted">
+          Not listed because it&apos;s in the house: {[...new Set(stocked)].join(", ")}. <Link href="/list/stock" className="underline">Not right?</Link>
+        </p>
+      )}
       {assumed.length > 0 && planLists.length > 0 && (
         <p className="mt-6 text-[13px] text-muted">
           Not listed because you always have them: {assumed.join(", ")}. <button onClick={() => setPantryOpen(true)} className="underline">Change</button>
@@ -342,7 +348,7 @@ function PantryCheck({ items, onAnswer, onSome }: { items: ShopItem[]; onAnswer:
   return (
     <section className="card mt-4 p-4">
       <p className="text-[16px] font-semibold">Got these already?</p>
-      <p className="text-[13px] text-muted">Things you usually have. Got it, some, or need to buy?</p>
+      <p className="text-[13px] text-muted">Things you usually have, or might have left. Got it, some, or need to buy?</p>
       <ul className="mt-3 divide-y divide-line">
         {items.map((i) => (
           <li key={i.id} className="flex items-center justify-between gap-3 py-2">

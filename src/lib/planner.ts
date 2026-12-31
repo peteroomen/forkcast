@@ -39,6 +39,8 @@ export interface PlannerContext {
   /** The household's main cook; their nights can use "anyone" meals. */
   primaryCookId: string | null;
   memberNames: Record<string, string>;
+  /** Meal id to how much of it is already in the house, 0 to 1. */
+  stockShares?: Record<string, number>;
   seed?: number;
 }
 
@@ -165,6 +167,9 @@ export function rankMeals(days: PlannerDay[], index: number, meals: PlannerMeal[
         reasons.push("Fresh: early in the fortnight");
       }
     }
+    const inHouse = ctx.stockShares?.[m.id] ?? 0;
+    score += inHouse * 0.8;
+    if (inHouse >= 0.5) reasons.unshift("Uses what you have");
     if (ownCookNight) {
       score += 0.3;
       reasons.push(`${ctx.memberNames[day.cook_member_id!] ?? "Their"} meal`);

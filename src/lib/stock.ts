@@ -156,3 +156,65 @@ export function lotLabel(lot: NewLot): string {
   const packs = lot.packs !== null && (lot.packs !== 1 || !amount) && lot.unit !== "count" ? `${round(lot.packs)} ${lot.packs === 1 ? "pack" : "packs"}` : null;
   return [packs, amount].filter(Boolean).join(" · ") || "some";
 }
+
+export function byThing<T extends NewLot>(lots: T[]): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const lot of lots) out.set(stockKey(lot), [...(out.get(stockKey(lot)) ?? []), lot]);
+  return out;
+}
+
+export interface FromStock {
+  /** Enough in the house: leave it off the list. */
+  have: boolean;
+  have_amount: number | null;
+  /** There's some, but how much or how good isn't known: ask. */
+  needs_check: boolean;
+}
+
+/**
+ * What stock says about each line of a new list, in the order given. The same
+ * mince can't cover two lines. Things added to every shop are always listed.
+ */
+export function listFromStock(
+  items: { ingredient_id: string | null; name: string; need_amount: number | null; need_unit: string | null; source: string }[],
+  lots: StockLot[],
+  today: string,
+): (FromStock | null)[] {
+  let left = lots.slice();
+  return items.map((item) => {
+    if (item.source === "regular") return null;
+    const key = stockKey(item);
+    const got = coverage(left.filter((l) => stockKey(l) === key), item.need_amount, item.need_unit, today);
+    if (got.state === "none") return null;
+    if (got.state === "check") return { have: false, have_amount: null, needs_check: true };
+    const used = item.need_amount === null ? null : Math.min(item.need_amount, got.have ?? 0);
+    if (used) {
+      const changes = new Map(consume(left, [{ key, amount: used, unit: item.need_unit }]).map((c) => [c.id, c.left]));
+      left = left.flatMap((l) => (!changes.has(l.id) ? [l] : changes.get(l.id) ? [{ ...l, ...changes.get(l.id)! }] : []));
+    }
+    return { have: got.state === "full", have_amount: used, needs_check: false };
+  });
+}
+
+/**
+ * How much of a meal is already in the house, 0 to 1. Meat counts for more: it's
+ * what a dinner is chosen around. Things always in the pantry don't count.
+ */
+export function mealStockShares(
+  ingredients: { meal_id: string; variation_id: string | null; name: string; section: string; optional: boolean; ingredient_id?: string | null }[],
+  lots: StockLot[],
+  always: Set<string>,
+  today: string,
+): Record<string, number> {
+  const inHouse = new Set(lots.filter((l) => !isStale(l, today)).map(stockKey));
+  const totals = new Map<string, { have: number; all: number }>();
+  if (inHouse.size)
+    for (const i of ingredients) {
+      const key = stockKey({ ingredient_id: i.ingredient_id ?? null, name: i.name });
+      if (i.optional || always.has(key)) continue;
+      const weight = i.section === "meat_seafood" ? 3 : 1;
+      const t = totals.get(i.meal_id) ?? { have: 0, all: 0 };
+      totals.set(i.meal_id, { have: t.have + (inHouse.has(key) ? weight : 0), all: t.all + weight });
+    }
+  return Object.fromEntries([...totals].map(([id, t]) => [id, t.have / t.all]));
+}
