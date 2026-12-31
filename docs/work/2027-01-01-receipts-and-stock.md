@@ -19,5 +19,5 @@ apps share one Supabase project and the same logins, so Forkcast reads `public.r
 - Stock is roughly right at best. Anything unmeasured or past its check date is a question, never
   "we have it".
 - Lots are used oldest first. Only amounts in comparable units change.
-- A receipt can be applied twice without counting twice.
+- Putting a receipt away saves everything or nothing, once (`put_receipt_away`).
 - This repo is public. Never commit a real receipt as test data.
