@@ -77,6 +77,13 @@ test("packs and weight run down together, and two needs share one lot", () => {
   ]);
 });
 
+test("rounding never leaves a zero, which the database refuses", () => {
+  const bag = lot({ amount: 100, packs: 0.1 });
+  assert.deepEqual(consume([bag], [{ key: "mince", amount: 97, unit: "g" }]), [{ id: bag.id, left: { amount: 3, packs: null } }]);
+  const pinch = lot({ amount: 0.01 });
+  assert.deepEqual(consume([pinch], [{ key: "mince", amount: 0.009, unit: "g" }]), [{ id: pinch.id, left: null }]);
+});
+
 test("what can't be measured is left alone", () => {
   assert.deepEqual(consume([lot({ ingredient_id: "onion", amount: 753 })], [{ key: "onion", amount: 2, unit: "count" }]), []);
   assert.deepEqual(consume([lot()], [{ key: "mince", amount: null, unit: null }]), []);
