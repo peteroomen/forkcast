@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildIndex, type DictEntry } from "./normalise";
-import { coverage, identify, lotFromText, lotLabel, consume, type StockLot } from "./stock";
+import { coverage, identify, lotFromText, lotLabel, retypedLot, consume, type StockLot } from "./stock";
 
 const today = "2030-01-10";
 const entry = (id: string, name: string, section: string, extra: Partial<DictEntry> = {}): DictEntry => ({ id, name, section, buy_as: "pack", aliases: [], ...extra });
@@ -88,6 +88,15 @@ test("what can't be measured is left alone", () => {
   assert.deepEqual(consume([lot({ ingredient_id: "onion", amount: 753 })], [{ key: "onion", amount: 2, unit: "count" }]), []);
   assert.deepEqual(consume([lot()], [{ key: "mince", amount: null, unit: null }]), []);
   assert.deepEqual(consume([lot()], [{ key: "other", amount: 5, unit: "g" }]), []);
+});
+
+test("correcting an amount doesn't make old food fresh", () => {
+  const onions = lot({ ingredient_id: "onion", name: "Onion", amount: 6, unit: "count", check_on: "2030-01-11" });
+  assert.deepEqual(retypedLot(onions, "5 onion", index), { ...lotFromText("5 onion", index, "2030-01-01"), check_on: "2030-01-11" });
+  assert.equal(retypedLot({ ...onions, check_on: "2030-01-25" }, "5 onion", index)!.check_on, "2030-01-25", "still good, as they said");
+  const milk = retypedLot(onions, "2 l milk", index)!;
+  assert.deepEqual([milk.check_on, milk.added_on], ["2030-01-08", "2030-01-01"], "a different thing, as old as it was");
+  assert.equal(retypedLot(lot({ amount: 800, packs: 2 }), "400 g beef mince", index)!.packs, 1);
 });
 
 test("labels read naturally", () => {
