@@ -86,3 +86,20 @@ export function settleList(bought: NewLot[], list: ListLine[], boughtOn: string)
   }
   return out;
 }
+
+/** An unticked line on an open list, with the meals that need it. */
+export interface OpenItem extends ListLine {
+  meal_ids: string[];
+}
+
+/** Everything putting a receipt away will change, worked out before anything is saved. */
+export function planPutAway(lines: ReceiptLine[], chosen: Set<string>, open: OpenItem[], boughtOn: string) {
+  const { tick, partly } = settleList(lines.map((l) => l.lot), open, boughtOn);
+  return {
+    lots: lines.filter((l) => chosen.has(l.item.id)).map((l) => ({ ...l.lot, receipt_item_id: l.item.id })),
+    tick,
+    partly,
+    /** Still to buy on the main list, for planned meals. */
+    stillNeeded: open.filter((i) => i.list_kind === "main" && i.meal_ids.length > 0 && !tick.includes(i.id)),
+  };
+}

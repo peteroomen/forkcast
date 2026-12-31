@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildIndex, type DictEntry } from "./normalise";
-import { receiptLines, settleList, type ListLine, type ReceiptItem } from "./receipts";
+import { planPutAway, receiptLines, settleList, type ListLine, type ReceiptItem } from "./receipts";
 
 const day = "2030-01-10";
 const entry = (id: string, name: string, section: string, aliases: string[] = []): DictEntry => ({ id, name, section, buy_as: "pack", aliases });
@@ -55,6 +55,15 @@ test("next week's top-up isn't ticked by this week's shop", () => {
   assert.deepEqual(settleList(bought, [topUp, line("now")], day).tick, ["now"]);
   assert.deepEqual(settleList(bought, [topUp], day).tick, []);
   assert.deepEqual(settleList(bought, [topUp], "2030-01-15").tick, ["later"]);
+});
+
+test("putting away keeps the chosen lines, settles the list and says what's missing", () => {
+  const lines = receiptLines([item("beef mince", { size_amount: 600, size_unit: "g" }), item("cookies")], index, day);
+  const mince = { ...line("m", { name: "Beef mince", ingredient_id: "mince", need_amount: 1000, need_unit: "g" }), meal_ids: ["chilli"] };
+  const plan = planPutAway(lines, new Set([lines[0].item.id]), [mince, { ...line("c"), meal_ids: [] }], day);
+  assert.deepEqual(plan.lots.map((l) => [l.name, l.receipt_item_id]), [["Beef mince", lines[0].item.id]]);
+  assert.deepEqual([plan.tick, plan.partly], [[], [{ id: "m", have_amount: 600 }]]);
+  assert.deepEqual(plan.stillNeeded.map((i) => i.id), ["m"]);
 });
 
 test("hand-added things match by name", () => {
