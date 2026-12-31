@@ -21,3 +21,13 @@ As an alternative to OAuth for Claude Code and Codex, set the same origin and da
 ## Freezer-first preview
 
 Ask for a plan using two 500 g packs of mince and an unknown amount of peas. Supply the exact plan start, dates to fill, any deliberate edits, and stock for this conversation only. Mark quick nights busy. The search keeps four partial plans per step and returns up to two alternatives. It counts distinct required purchases over both shops, excluding automatic regulars and optional ingredients. Check uncertain quantities and missing recipes before relying on the estimate. No inventory or shopping list is saved.
+
+## Saving plans and dinner feedback
+
+Apply `0017_mcp_previews.sql` before enabling writes. Keep `forkcast_private` out of Supabase's exposed API schemas. Add the optional `forkcast:write` grant alongside `forkcast:read` for approved users, then reconnect and refresh tools. Keep client confirmation enabled for `apply_preview`. The tool requires a confirmation flag supplied by the assistant. The client controls human approval.
+
+- “Fill Monday and Tuesday, leave Friday alone.” Review the proposed slots and shopping estimate. “Save option two.” The selected preview creates a draft or updates only the changed nights. Check the plan link. Refresh open tabs to see changes.
+- “Last night's pie was a hit with Alex, neutral for Sam. Make it again, with more herbs.” Check the logged meal, people, existing note and proposed changes before confirming. A different meal already logged for that date must be corrected in the app. Unmentioned ratings survive.
+- Each preview belongs to one user and household. Its ID expires after 15 minutes and doubles as the retry key. Expired rows are removed on that user's next preview. Rows contain plan or feedback data and the saved result. Freezer input stays out of the database.
+
+Run `node --import tsx --test test/mcp.integration.ts` only against a disposable migrated database via PGHOST, PGPORT, PGUSER and PGDATABASE. The test needs owner permissions for fixtures and a temporary constraint. It rolls back its transaction.

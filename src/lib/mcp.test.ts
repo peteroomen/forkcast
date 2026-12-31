@@ -33,6 +33,25 @@ test("read-only clients discover read tools and reject invalid ranges", async ()
   }
 });
 
+test("write access requires a separate grant and explicit confirmation", async () => {
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  const server = createServer(user, ["forkcast:read", "forkcast:write"]);
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(a);
+  await client.connect(b);
+  try {
+    const { tools } = await client.listTools();
+    assert.ok(tools.some(t => t.name === "preview_feedback"));
+    assert.deepEqual(tools.filter(t => !t.annotations?.readOnlyHint).map(t => t.name), ["apply_preview"]);
+    const result = await client.callTool({ name: "apply_preview", arguments: { preview_id: user } });
+    assert.equal(result.isError, true);
+    assert.match(JSON.stringify(result.content), /confirmed/);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("personal credentials require a matching digest and a read grant", () => {
   const digest = createHash("sha256").update("fkc_example").digest("hex");
   const config = JSON.stringify({ [digest]: { user, grants: ["forkcast:read"] } });

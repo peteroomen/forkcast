@@ -75,7 +75,7 @@ export async function preview(sql: Tx, home: Household, input: PlanInput) {
   const memberNames = Object.fromEntries(people.map(m => [m.id,m.name]));
   const result = suggest({ meals, ingredients, dictionary, pantry, servings: home.default_servings,
     startDate: start, lengthDays: length, from: today }, { today, primaryCookId, memberNames }, working, fill, stock);
-  return { start, length, plan_id: plan?.id ?? null, before, baseline: result.baseline,
+  return { start, length, plan_id: plan?.id ?? null, before: [...before], baseline: result.baseline,
     options: result.options.map(({ slots, shopping }) => ({
       slots, shopping, extraPurchases: shopping.purchases - result.baseline.purchases,
       unfilled: fill.filter(d => !slots.find(s => s.date === d)?.meal_id),
