@@ -1,3 +1,4 @@
+import { preview, planInput } from "./preview";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { addDays, localDate } from "../notifications";
@@ -55,5 +56,9 @@ export function createServer(user: string, grants: string[]) {
         [m, ...m.variations, ...m.ingredients].some(x => x.name.toLowerCase().includes(query.toLowerCase())));
     return { total: results.length, meals: results.slice(offset, offset + 10) };
   })));
+  server.registerTool("preview_plan", {
+    description: "Preview edits or fill open dates using food on hand. Omit unknown amounts. Clarify unmatched stock names before buying. Compare whole-plan purchases, checks and missing recipes. Never assume unfilled nights are covered. Does not save.",
+    inputSchema: planInput.shape, annotations,
+  }, input => respond(() => transaction(user, (sql, home) => preview(sql, home, input))));
   return server;
 }
