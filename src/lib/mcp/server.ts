@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { feedbackInput, reviewFeedback } from "./feedback";
+import { mealInput, reviewMeal } from "./meal";
 import { apply, remember, reviewPlan } from "./save";
 import { planInput } from "./preview";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -72,8 +73,15 @@ export function createServer(user: string, grants: string[]) {
       const proposal = await reviewFeedback(sql, home, input);
       return { ...proposal, preview_id: await remember(sql, home, proposal) };
     })));
+    server.registerTool("preview_meal", {
+      description: "Review a new meal or recipe before adding it to the library. Search find_meals first to avoid duplicates. One ingredient per line, amount first (\"500 g sausages\"). Use only details the user gave or confirmed. Cannot edit existing meals.",
+      inputSchema: mealInput.shape, annotations,
+    }, input => respond(() => transaction(user, async (sql, home) => {
+      const proposal = await reviewMeal(sql, home, input);
+      return { ...proposal, preview_id: await remember(sql, home, proposal) };
+    })));
     server.registerTool("apply_preview", {
-      description: "Save one plan or feedback preview. Show the exact changes and ask for explicit confirmation first. Use only the confirmed preview ID within 15 minutes. Retrying the same ID is safe.",
+      description: "Save one plan, meal or feedback preview. Show the exact changes and ask for explicit confirmation first. Use only the confirmed preview ID within 15 minutes. Retrying the same ID is safe.",
       inputSchema: { preview_id: z.string().uuid(), confirmed: z.literal(true) },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     }, ({ preview_id }) => respond(async () => {

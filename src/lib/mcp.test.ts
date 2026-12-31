@@ -26,6 +26,7 @@ test("read-only clients discover read tools and reject invalid ranges", async ()
     const { tools } = await client.listTools();
     assert.ok(tools.some(t => t.name === "get_plan"));
     assert.ok(tools.every(t => t.annotations?.readOnlyHint));
+    assert.ok(!tools.some(t => t.name === "preview_meal"));
     assert.equal((await client.callTool({ name: "get_plan", arguments: { days: 100 } })).isError, true);
   } finally {
     await client.close();
@@ -42,6 +43,10 @@ test("write access requires a separate grant and explicit confirmation", async (
   try {
     const { tools } = await client.listTools();
     assert.ok(tools.some(t => t.name === "preview_feedback"));
+    assert.ok(tools.some(t => t.name === "preview_meal"));
+    const unsafe = await client.callTool({ name: "preview_meal", arguments: { name: "Pie", source_url: "javascript:alert(1)" } });
+    assert.equal(unsafe.isError, true);
+    assert.match(JSON.stringify(unsafe.content), /source_url/);
     assert.deepEqual(tools.filter(t => !t.annotations?.readOnlyHint).map(t => t.name), ["apply_preview"]);
     const result = await client.callTool({ name: "apply_preview", arguments: { preview_id: user } });
     assert.equal(result.isError, true);
