@@ -52,9 +52,28 @@ test("MCP round trip against a disposable migrated database", async () => {
         await tx`set local role authenticated`;
         await assert.rejects(tx.savepoint(sp => apply(sp, home, two.options[0].preview_id!)), /test_failure/);
         assert.equal((await tx`select note from plan_slots where id=${saved.slots[0].id}`)[0].note, "Early");
+        await tx`update meals set archived=true where id=${meal.id}`;
+        const archived = await reviewPlan(tx, home, { ...edit, edits: [] }, false);
+        assert.equal(archived.options[0].shopping.buy[0].remaining, 200);
+        assert.equal(archived.options[0].dinners[0].name, "Pie");
+        await tx`update meals set archived=false where id=${meal.id}`;
+        await tx`update plan_slots set meal_id=null where id=${saved.slots[0].id}`;
+        const unrelated = await reviewPlan(tx, home, { ...edit, edits: [{ date: addDays(start,3), note: "Ok" }] }, true);
+        assert.ok(unrelated.options[0].preview_id);
+        const [variant] = await tx`insert into meal_variations (meal_id, household_id, name)
+          values (${meal.id}, ${h}, 'Pepper') returning id`;
+        const [plan] = await tx`insert into plans (household_id,start_date,length_days)
+          values (${h},${addDays(today,-6)},7) returning id`;
+        await tx`insert into plan_slots (household_id,plan_id,date,meal_id,variation_id,cook_member_id)
+          values (${h},${plan.id},${today},${meal.id},${variant.id},${a.id})`;
         const first = { date: today, meal_id: meal.id, notes: "More herbs", ratings: [{ member_id: a.id, rating: 1 }] };
         const feedback = await reviewFeedback(tx, home, first);
+        assert.deepEqual(feedback.defaults, { variation_id: variant.id, cook_member_id: a.id });
         await apply(tx, home, await remember(tx, home, feedback));
+        const recent = await reviewPlan(tx, home, { ...input, edits: [] }, false);
+        assert.deepEqual(recent.options[0].unfilled, [start]);
+        const [logged] = await tx`select variation_id, cook_member_id from meal_log where date=${today}`;
+        assert.deepEqual(logged, feedback.defaults);
         const next = await reviewFeedback(tx, home, { date: today, meal_id: meal.id, ratings: [{ member_id: b.id, rating: 0 }] });
         await apply(tx, home, await remember(tx, home, next));
         const final = await reviewFeedback(tx, home, first);
