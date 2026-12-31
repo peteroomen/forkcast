@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
 import { requireHousehold } from "@/lib/data";
-import { parseIngredient } from "@/lib/ingredients";
+import { ingredientRows } from "@/lib/ingredient-rows";
 import { guessSection } from "@/lib/sections";
 import { getDictionary } from "@/lib/dictionary";
-import { buildIndex, matchExact, matchIngredient, type Index } from "@/lib/normalise";
+import { buildIndex } from "@/lib/normalise";
 import { importRecipeFromUrl, type ImportedRecipe } from "@/lib/recipe-import";
 
 const nullableText = z
@@ -61,38 +61,6 @@ export type MealInputT = z.input<typeof MealInput>;
 
 /** A new meal redirects to its page; an edit comes back ok and the form steps back to the meal. */
 export type SaveResult = { ok: false; error: string } | { ok: true; id: string };
-
-/**
- * Rows for meal_ingredients. With the household dictionary, each one is linked
- * to its entry and filed in the entry's section.
- */
-function ingredientRows(
-  list: z.infer<typeof IngredientInput>[],
-  base: { household_id: string; meal_id: string; variation_id: string | null },
-  index?: Index,
-  /** Ready-made meals: link only on an exact name, never a guess. */
-  exact = false,
-) {
-  return list
-    .map((i) => ({ ...i, text: i.text.trim() }))
-    .filter((i) => i.text)
-    .map((i, idx) => {
-      const p = parseIngredient(i.text);
-      const m = !index ? null : exact ? matchExact(p.name || i.text, index) : matchIngredient(p.name || i.text, index, p.quantity, p.unit);
-      return {
-        ...base,
-        name: p.name || i.text,
-        quantity: p.quantity,
-        unit: p.unit,
-        note: p.note,
-        section: m?.entry && m.confidence === "auto" ? m.entry.section : i.section,
-        optional: i.optional,
-        sort_order: idx,
-        ingredient_id: m?.entry?.id ?? null,
-        match_status: m?.entry ? m.confidence : null,
-      };
-    });
-}
 
 export async function saveMeal(input: MealInputT): Promise<SaveResult> {
   const parsed = MealInput.safeParse(input);

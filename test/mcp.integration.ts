@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { asUser } from "../src/lib/mcp/db";
 import { apply, remember, reviewPlan } from "../src/lib/mcp/save";
 import { reviewFeedback } from "../src/lib/mcp/feedback";
+import { mealInput, reviewMeal } from "../src/lib/mcp/meal";
 import { addDays, localDate } from "../src/lib/notifications";
 
 test("MCP round trip against a disposable migrated database", async () => {
@@ -20,6 +21,22 @@ test("MCP round trip against a disposable migrated database", async () => {
       await sql`insert into forkcast.meal_ingredients (household_id,meal_id,name,quantity,unit)
         values (${h},${meal.id},'Mince',600,'g')`;
       await asUser(sql, user.id, async (tx, home) => {
+        const rice = mealInput.parse({ name: "Cajun Sausage Rice", cook_member_ids: [],
+          ingredients: [{ text: "500 g sausages" }, { text: "1 lemon", optional: true }] });
+        const proposal = await reviewMeal(tx, home, rice);
+        const mealPreview = await remember(tx, home, proposal);
+        const stalePreview = await remember(tx, home, proposal);
+        const added = await apply(tx, home, mealPreview);
+        assert.deepEqual(await apply(tx, home, mealPreview), added);
+        const rows = await tx`select name, quantity::float, unit, optional from meal_ingredients
+          where meal_id=${added.meal_id} order by sort_order`;
+        assert.deepEqual([...rows], [
+          { name: "sausages", quantity: 500, unit: "g", optional: false },
+          { name: "lemon", quantity: 1, unit: null, optional: true },
+        ]);
+        await assert.rejects(apply(tx, home, stalePreview), /already saved/);
+        // Keep the new meal out of the dinner suggestions checked below.
+        await tx`update meals set archived=true where id=${added.meal_id}`;
         const today = localDate(new Date(), home.timezone);
         const start = addDays(today,1);
         const input = { start, length: 7 as const, stock: [{ name: "Mince", amount: 1, unit: "kg" }], fill: [start],
