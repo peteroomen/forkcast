@@ -70,4 +70,8 @@ test("hand-added things match by name", () => {
   const bought = lots(item("dishwasher tablets", { kind: "household" }));
   assert.deepEqual(settleList(bought, [line("d", { name: "Dishwasher tablets", ingredient_id: null, list_kind: "adhoc" })], day).tick, ["d"]);
   assert.deepEqual(settleList(bought, [line("x")], day).tick, []);
+  const carrots = lots(item("carrots"));
+  const typed = line("typed", { ingredient_id: null });
+  assert.deepEqual(settleList(carrots, [typed], day).tick, ["typed"], "not linked, but the same name");
+  assert.deepEqual(settleList(carrots, [typed, line("linked")], day).tick, ["typed"], "one purchase settles one line");
 });
