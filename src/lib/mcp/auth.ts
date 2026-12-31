@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { z } from "zod";
 
@@ -18,11 +19,22 @@ export function identity(payload: JWTPayload, mapping: string) {
   return { user: users[payload.sub], grants };
 }
 
+const credentials = z.record(z.string().regex(/^[a-f0-9]{64}$/), z.object({
+  user: z.string().uuid(), grants: z.array(z.enum(["forkcast:read", "forkcast:write"])),
+}));
+
+export function personalAccess(token: string, config: string) {
+  const digest = createHash("sha256").update(token).digest("hex");
+  const actor = credentials.parse(JSON.parse(config))[digest];
+  return actor?.grants.includes("forkcast:read") ? actor : null;
+}
+
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined;
 
 export async function authenticate(request: Request) {
   const config = metadata();
   const jwt = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
+  if (jwt?.startsWith("fkc_")) return personalAccess(jwt, process.env.MCP_PERSONAL_ACCESS ?? "{}");
   if (!config || !jwt || !process.env.MCP_JWKS_URL?.startsWith("https://")) return null;
   keys ??= createRemoteJWKSet(new URL(process.env.MCP_JWKS_URL));
   const { payload } = await jwtVerify(jwt, keys, {

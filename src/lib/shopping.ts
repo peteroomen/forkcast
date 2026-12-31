@@ -129,8 +129,7 @@ function formatFamily(family: Family, value: number): string {
   return `${formatQuantity(value, family)} ${unit}`;
 }
 
-export function buildLists(input: {
-  slots: ShopSlot[];
+interface ShoppingInput {
   meals: ShopMeal[];
   ingredients: ShopIngredient[];
   pantry: PantryEntry[];
@@ -144,8 +143,14 @@ export function buildLists(input: {
   lengthDays: number;
   /** Only nights from this date on are shopped for. */
   from: string;
-}): BuiltLists {
-  const { slots, meals, ingredients, pantry, servings, startDate, lengthDays, from } = input;
+}
+
+export function buildLists(input: ShoppingInput & { slots: ShopSlot[] }): BuiltLists {
+  return prepareLists(input)(input.slots);
+}
+
+export function prepareLists(input: ShoppingInput) {
+  const { meals, ingredients, pantry, servings, startDate, lengthDays, from } = input;
   const dictionary = input.dictionary ?? [];
   const index = input.dictionaryIndex ?? buildIndex(dictionary);
   const dictById = new Map(dictionary.map((d) => [d.id, d]));
@@ -160,100 +165,114 @@ export function buildLists(input: {
   const fortnight = lengthDays >= 14;
   const topUpFrom = addDays(startDate, 7);
 
-  type Acc = {
-    list: ListKind; name: string; section: string; meal_ids: Set<string>;
-    buy: DictEntry["buy_as"] | null; ingredient_id: string | null; shop: string;
-    amounts: Map<Family, number>; unknown: boolean; optional: boolean; needs_check: boolean;
+  const byMeal = new Map<string, ShopIngredient[]>();
+  for (const ing of ingredients) {
+    if (!byMeal.has(ing.meal_id)) byMeal.set(ing.meal_id, []);
+    byMeal.get(ing.meal_id)!.push(ing);
+  }
+  const resolveIngredient = (ing: ShopIngredient) => {
+    const entry = resolve(ing.name, ing.quantity, ing.unit, ing.ingredient_id, mealById.get(ing.meal_id)?.kind === "ready");
+    const name = entry?.name ?? tidyName(ing.name);
+    return { entry, name, cover: findCover(entry, name) };
   };
-  const acc = new Map<string, Acc>();
-  const assumed = new Set<string>();
-  const missing = new Map<string, string>();
+  const resolved = new Map<ShopIngredient, ReturnType<typeof resolveIngredient>>();
+  return buildPrepared;
 
-  for (const slot of slots) {
-    if (slot.slot_type !== "cook" || !slot.meal_id || slot.date < from) continue;
-    const meal = mealById.get(slot.meal_id);
-    if (!meal) continue;
-    const mine = ingredients.filter((i) => i.meal_id === meal.id && (i.variation_id === null || i.variation_id === slot.variation_id));
-    if (!mine.length) {
-      missing.set(meal.id, meal.name);
-      continue;
-    }
-    const batches = 1 + slots.filter((s) => s.slot_type === "leftovers" && s.leftovers_of_slot_id === slot.id).length;
+  function buildPrepared(slots: ShopSlot[]): BuiltLists {
+    type Acc = {
+      list: ListKind; name: string; section: string; meal_ids: Set<string>;
+      buy: DictEntry["buy_as"] | null; ingredient_id: string | null; shop: string;
+      amounts: Map<Family, number>; unknown: boolean; optional: boolean; needs_check: boolean;
+    };
+    const acc = new Map<string, Acc>();
+    const assumed = new Set<string>();
+    const missing = new Map<string, string>();
 
-    for (const ing of mine) {
-      const entry = resolve(ing.name, ing.quantity, ing.unit, ing.ingredient_id, meal.kind === "ready");
-      if (entry?.name === "Water") continue;
-      const name = entry?.name ?? tidyName(ing.name);
-      const section = entry?.section ?? ing.section;
-      const cover = findCover(entry, name);
-      if (cover?.tier === "always") {
-        assumed.add(cover.name);
+    for (const slot of slots) {
+      if (slot.slot_type !== "cook" || !slot.meal_id || slot.date < from) continue;
+      const meal = mealById.get(slot.meal_id);
+      if (!meal) continue;
+      const mine = (byMeal.get(meal.id) ?? []).filter(i => i.variation_id === null || i.variation_id === slot.variation_id);
+      if (!mine.length) {
+        missing.set(meal.id, meal.name);
         continue;
       }
-      // Things you usually have are checked once, on the main shop.
-      const list: ListKind =
-        fortnight && slot.date >= topUpFrom && PERISHABLE.has(section) && cover?.tier !== "usually" ? "top_up" : "main";
-      const key = `${list}|${entry?.id ?? normName(cover?.tier === "usually" ? cover.name : name)}`;
-      let a = acc.get(key);
-      if (!a) {
-        const display = entry ? entry.name : cover?.tier === "usually" ? cover.name : name;
-        a = {
-          list, name: tidyName(display), section: entry?.section ?? cover?.section ?? section, buy: entry?.buy_as ?? null,
-          ingredient_id: entry?.id ?? null, shop: entry?.shop ?? "supermarket",
-          meal_ids: new Set(), amounts: new Map(), unknown: false, optional: true, needs_check: cover?.tier === "usually",
-        };
-        acc.set(key, a);
-      }
-      a.meal_ids.add(meal.id);
-      if (!ing.optional) a.optional = false;
-      if (ing.quantity === null) {
-        a.unknown = true;
-      } else {
-        const scaled = (scaleQuantity(ing.quantity, meal.servings, servings, ing.unit) ?? ing.quantity) * batches;
-        const { family, value } = toBase(scaled, ing.unit, a.buy);
-        if (keepsFamily(a.buy, family)) a.amounts.set(family, (a.amounts.get(family) ?? 0) + value);
+      const batches = 1 + slots.filter((s) => s.slot_type === "leftovers" && s.leftovers_of_slot_id === slot.id).length;
+
+      for (const ing of mine) {
+        if (!resolved.has(ing)) resolved.set(ing, resolveIngredient(ing));
+        const { entry, name, cover } = resolved.get(ing)!;
+        if (entry?.name === "Water") continue;
+        const section = entry?.section ?? ing.section;
+        if (cover?.tier === "always") {
+          assumed.add(cover.name);
+          continue;
+        }
+        // Things you usually have are checked once, on the main shop.
+        const list: ListKind =
+          fortnight && slot.date >= topUpFrom && PERISHABLE.has(section) && cover?.tier !== "usually" ? "top_up" : "main";
+        const key = `${list}|${entry?.id ?? normName(cover?.tier === "usually" ? cover.name : name)}`;
+        let a = acc.get(key);
+        if (!a) {
+          const display = entry ? entry.name : cover?.tier === "usually" ? cover.name : name;
+          a = {
+            list, name: tidyName(display), section: entry?.section ?? cover?.section ?? section, buy: entry?.buy_as ?? null,
+            ingredient_id: entry?.id ?? null, shop: entry?.shop ?? "supermarket",
+            meal_ids: new Set(), amounts: new Map(), unknown: false, optional: true, needs_check: cover?.tier === "usually",
+          };
+          acc.set(key, a);
+        }
+        a.meal_ids.add(meal.id);
+        if (!ing.optional) a.optional = false;
+        if (ing.quantity === null) {
+          a.unknown = true;
+        } else {
+          const scaled = (scaleQuantity(ing.quantity, meal.servings, servings, ing.unit) ?? ing.quantity) * batches;
+          const { family, value } = toBase(scaled, ing.unit, a.buy);
+          if (keepsFamily(a.buy, family)) a.amounts.set(family, (a.amounts.get(family) ?? 0) + value);
+        }
       }
     }
-  }
 
-  const items: BuiltItem[] = [...acc.values()].map((a) => {
-    const entries = [...a.amounts.entries()];
-    const parts = entries.map(([f, v]) => formatFamily(f, v));
-    const single = entries.length === 1 && !a.unknown ? entries[0] : null;
-    return {
-      ingredient_id: a.ingredient_id,
-      shop: a.shop,
-      need_amount: single ? (single[0] === "count" ? Math.max(1, Math.ceil(single[1] - 0.05)) : Math.round(single[1] * 100) / 100) : null,
-      need_unit: single ? (single[0] === "mass" ? "g" : single[0] === "volume" ? "ml" : single[0]) : null,
-      list: a.list,
-      name: a.name,
-      quantity: parts.length ? parts.join(" + ") : null,
-      section: a.section,
-      source: "meal",
-      meal_ids: [...a.meal_ids],
-      needs_check: a.needs_check,
-      note: a.optional ? "optional" : null,
-    };
-  });
-
-  for (const p of pantryResolved.filter((x) => x.tier === "regular")) {
-    if (items.some((i) => i.list === "main" && ((p.entry && i.ingredient_id === p.entry.id) || normName(i.name) === normName(p.name)))) continue;
-    items.push({
-      list: "main", name: p.entry?.name ?? p.name, quantity: p.regular_quantity, section: p.entry?.section ?? p.section, source: "regular",
-      meal_ids: [], needs_check: false, note: null, ingredient_id: p.entry?.id ?? null, need_amount: null, need_unit: null,
-      shop: p.entry?.shop ?? "supermarket",
+    const items: BuiltItem[] = [...acc.values()].map((a) => {
+      const entries = [...a.amounts.entries()];
+      const parts = entries.map(([f, v]) => formatFamily(f, v));
+      const single = entries.length === 1 && !a.unknown ? entries[0] : null;
+      return {
+        ingredient_id: a.ingredient_id,
+        shop: a.shop,
+        need_amount: single ? (single[0] === "count" ? Math.max(1, Math.ceil(single[1] - 0.05)) : Math.round(single[1] * 100) / 100) : null,
+        need_unit: single ? (single[0] === "mass" ? "g" : single[0] === "volume" ? "ml" : single[0]) : null,
+        list: a.list,
+        name: a.name,
+        quantity: parts.length ? parts.join(" + ") : null,
+        section: a.section,
+        source: "meal",
+        meal_ids: [...a.meal_ids],
+        needs_check: a.needs_check,
+        note: a.optional ? "optional" : null,
+      };
     });
+
+    for (const p of pantryResolved.filter((x) => x.tier === "regular")) {
+      if (items.some((i) => i.list === "main" && ((p.entry && i.ingredient_id === p.entry.id) || normName(i.name) === normName(p.name)))) continue;
+      items.push({
+        list: "main", name: p.entry?.name ?? p.name, quantity: p.regular_quantity, section: p.entry?.section ?? p.section, source: "regular",
+        meal_ids: [], needs_check: false, note: null, ingredient_id: p.entry?.id ?? null, need_amount: null, need_unit: null,
+        shop: p.entry?.shop ?? "supermarket",
+      });
+    }
+
+    const order = sectionOrder(input.aisleOrder);
+    items.sort((x, y) => sectionRank(order, x.section) - sectionRank(order, y.section) || x.name.localeCompare(y.name));
+
+    return {
+      items,
+      assumed: [...assumed].sort(),
+      missing: [...missing.entries()].map(([meal_id, name]) => ({ meal_id, name })),
+      topUpOn: fortnight && items.some((i) => i.list === "top_up") ? addDays(startDate, 6) : null,
+    };
   }
-
-  const order = sectionOrder(input.aisleOrder);
-  items.sort((x, y) => sectionRank(order, x.section) - sectionRank(order, y.section) || x.name.localeCompare(y.name));
-
-  return {
-    items,
-    assumed: [...assumed].sort(),
-    missing: [...missing.entries()].map(([meal_id, name]) => ({ meal_id, name })),
-    topUpOn: fortnight && items.some((i) => i.list === "top_up") ? addDays(startDate, 6) : null,
-  };
 }
 
 /** Format an amount in a list item's unit: g → "750g"/"1.2kg", ml, counts, or "2 tins". */

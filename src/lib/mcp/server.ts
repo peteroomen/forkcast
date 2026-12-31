@@ -61,7 +61,7 @@ export function createServer(user: string, grants: string[]) {
     return { total: results.length, meals: results.slice(offset, offset + 10) };
   })));
   server.registerTool("preview_plan", {
-    description: "Preview edits or fill open dates using food on hand. Omit unknown amounts. Compare whole-plan purchases, checks and missing recipes. Never assume unfilled nights are covered. Does not save.",
+    description: "Preview edits or fill open dates using food on hand. Omit unknown amounts. Clarify unmatched stock names before buying. Compare whole-plan purchases, checks and missing recipes. Never assume unfilled nights are covered. Does not save.",
     inputSchema: planInput.shape, annotations,
   }, input => respond(() => transaction(user, (sql, home) => reviewPlan(sql, home, input, writable))));
   if (writable) {

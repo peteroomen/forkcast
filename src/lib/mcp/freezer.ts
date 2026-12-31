@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { buildIndex, matchExact, normName } from "../normalise";
-import { buildLists, type BuiltLists } from "../shopping";
+import { prepareLists, type buildLists, type BuiltLists } from "../shopping";
 import { rankMeals, type PlannerContext } from "../planner";
 import type { PlanSlot } from "../plan-data";
 import type { library } from "./db";
@@ -16,6 +16,7 @@ type Shopping = Parameters<typeof buildLists>[0];
 
 export function allocate(list: BuiltLists, stock: Stock, index = buildIndex([])) {
   const available = new Map<string, number>();
+  const matched = new Set<string>();
   const names = new Set<string>();
   for (const { name, amount, unit } of stock) {
     const key = matchExact(name, index).entry?.id ?? normName(name);
@@ -32,6 +33,7 @@ export function allocate(list: BuiltLists, stock: Stock, index = buildIndex([]))
     if (item.source === "regular" || item.note === "optional") continue;
     const { name, need_amount, need_unit, list: shop } = item;
     const key = item.ingredient_id ?? normName(name);
+    matched.add(key);
     const id = key + ":" + need_unit;
     const have = available.get(id) ?? 0;
     const taken = Math.min(have, need_amount ?? 0);
@@ -44,7 +46,8 @@ export function allocate(list: BuiltLists, stock: Stock, index = buildIndex([]))
     if (item.needs_check || (names.has(key) && (!available.has(id) || !need_amount))) check.push(gap);
     else buy.push(gap);
   }
-  return { used, buy, check, missing: list.missing, assumed: list.assumed,
+  const unmatched = stock.filter(s => !matched.has(matchExact(s.name, index).entry?.id ?? normName(s.name)));
+  return { used, buy, check, unmatched, missing: list.missing, assumed: list.assumed,
     purchases: new Set(buy.map(b => b.name)).size };
 }
 
@@ -52,8 +55,10 @@ type Data = Omit<Shopping, "slots" | "meals"> & Awaited<ReturnType<typeof librar
 
 export function suggest(data: Data, context: PlannerContext, initial: PlanSlot[], dates: string[], stock: Stock) {
   const dictionaryIndex = buildIndex(data.dictionary ?? []);
+  const eligible = data.meals.filter(m => !m.archived);
+  const lists = prepareLists({ ...data, dictionaryIndex });
   function evaluate(slots: PlanSlot[], score: number) {
-    const list = buildLists({ ...data, slots, dictionaryIndex });
+    const list = lists(slots);
     const shopping = allocate(list, stock, dictionaryIndex);
     return { slots, score, shopping };
   }
@@ -68,14 +73,14 @@ export function suggest(data: Data, context: PlannerContext, initial: PlanSlot[]
   let options = [baseline];
   for (const date of dates) {
     const i = initial.findIndex(s => s.date === date);
-    const shortlist = new Set(rankMeals(initial, i, data.meals, context).flatMap(r => {
+    const shortlist = new Set(rankMeals(initial, i, eligible, context).filter(r => !r.tooRecent).flatMap(r => {
       const meal = data.meals.find(m => m.id === r.meal_id)!;
       if (initial[i].is_busy_night && meal.effort !== "quick") return [];
       const ids = meal.variations.length ? meal.variations.map(v => v.id) : [null];
       return ids.map(variation_id => evaluate([{ ...initial[i], meal_id: meal.id, variation_id }], r.score));
     }).sort(compare).slice(0, 12 + dates.length).map(c => c.slots[0].meal_id));
     const candidates = options.flatMap(({ slots, score }) => {
-      const ranked = rankMeals(slots, i, data.meals, context).filter(r => shortlist.has(r.meal_id));
+      const ranked = rankMeals(slots, i, eligible, context).filter(r => !r.tooRecent && shortlist.has(r.meal_id));
       return ranked.flatMap(r => {
         const meal = data.meals.find(m => m.id === r.meal_id)!;
         if (slots[i].is_busy_night && meal.effort !== "quick") return [];

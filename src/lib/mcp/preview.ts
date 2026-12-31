@@ -43,7 +43,7 @@ export async function preview(sql: Tx, home: Household, input: PlanInput) {
     id: date, plan_id: "", date, slot_type: "cook" as const, meal_id: null, variation_id: null,
     cook_member_id: primaryCookId, leftovers_of_slot_id: null, is_busy_night: false, note: null,
   }));
-  const { meals, ingredients } = await library(sql, home);
+  const { meals, ingredients } = await library(sql, home, before.flatMap(s => s.meal_id ? [s.meal_id] : []));
   const working = before.map(s => ({ ...s }));
   const changes = [...fill, ...edits.map(e => e.date)];
   if (new Set(fill).size !== fill.length || new Set(edits.map(e => e.date)).size !== edits.length ||
@@ -56,13 +56,19 @@ export async function preview(sql: Tx, home: Household, input: PlanInput) {
     if (slot.slot_type !== "leftovers") slot.leftovers_of_slot_id = null;
     else if (leftovers_from) slot.leftovers_of_slot_id = working.find(s => s.date === leftovers_from)?.id ?? null;
     const meal = meals.find(m => m.id === slot.meal_id);
-    if ((slot.meal_id && !meal) || (slot.variation_id && !meal?.variations.some(v => v.id === slot.variation_id)) ||
+    const original = before.find(s => s.id === slot.id)!;
+    if ((meal?.archived && (original.meal_id !== meal.id || original.variation_id !== slot.variation_id)) ||
+      (slot.meal_id && !meal) || (slot.variation_id && !meal?.variations.some(v => v.id === slot.variation_id)) ||
       (slot.cook_member_id && !people.some(m => m.id === slot.cook_member_id))) throw new InputError("Check meal, variation and cook IDs.");
   }
   for (const slot of working) {
     if (fill.includes(slot.date) && (slot.slot_type !== "cook" || slot.meal_id)) throw new InputError("Fill only open cook nights.");
-    if (slot.slot_type === "leftovers" && (slot.leftovers_of_slot_id || edits.some(e => e.date === slot.date)) && !working.some(s => s.id === slot.leftovers_of_slot_id &&
-      s.date < slot.date && s.slot_type === "cook" && (s.meal_id || fill.includes(s.date)))) throw new InputError("Link leftovers to an earlier dinner.");
+    if (slot.slot_type !== "leftovers") continue;
+    const source = working.find(s => s.id === slot.leftovers_of_slot_id);
+    const relinked = edits.some(e => e.date === slot.date && (e.leftovers_from || e.slot_type === "leftovers"));
+    const cleared = source && before.some(s => s.id === source.id && s.meal_id && s.slot_type === "cook") && !source.meal_id;
+    if ((relinked || cleared) && (!source || source.date >= slot.date || source.slot_type !== "cook" ||
+      (!source.meal_id && !fill.includes(source.date)))) throw new InputError("Link leftovers to an earlier dinner.");
   }
   const dictionary = await sql<DictEntry[]>`select id,name,section,buy_as,aliases,shop from ingredients where household_id=${home.id}`;
   const pantry = await sql<PantryEntry[]>`select name,tier,section,regular_quantity from pantry_items where household_id=${home.id}`;
