@@ -11,7 +11,7 @@ import type { ReceiptLine } from "@/lib/receipts";
 import { lotLabel } from "@/lib/stock";
 import { putAway, skipReceipt, type PutAway } from "../actions";
 
-export function ReceiptReviewScreen({ receipt, lines, done }: ReceiptReview) {
+export function ReceiptReviewScreen({ receipt, lines, done, duplicate, tideLink }: ReceiptReview) {
   const router = useRouter();
   const [chosen, setChosen] = useState(() => new Set(lines.filter((l) => l.known).map((l) => l.item.id)));
   const [result, setResult] = useState<PutAway | null>(null);
@@ -54,6 +54,16 @@ export function ReceiptReviewScreen({ receipt, lines, done }: ReceiptReview) {
         <Done result={result} />
       ) : done ? (
         <p className="card mt-5 p-4 text-[15px] text-muted">This one has been put away. <Link href="/list/stock" className="text-brand underline">See what&apos;s in the house</Link></p>
+      ) : duplicate ? (
+        <div className="card mt-5 p-4">
+          <p className="text-[16px] font-semibold">Scanned already?</p>
+          <p className="mt-1 text-[15px] text-muted">This looks the same as a receipt you scanned before, so nothing has been put away. If it&apos;s a different shop, open it in Tide, tap “Looks right”, then come back.</p>
+          {error && <p role="alert" className="mt-3 text-[14px] text-accent">{error}</p>}
+          <div className="mt-4 flex gap-2">
+            <button className="btn-primary flex-1" disabled={pending} onClick={skip}>Skip it</button>
+            {tideLink && <a className="btn-ghost" href={tideLink} target="_blank" rel="noreferrer">Open in Tide</a>}
+          </div>
+        </div>
       ) : (
         <>
           <p className="mt-3 text-[15px]">Tick what to keep track of. Anything on your shopping list is ticked off either way.</p>
