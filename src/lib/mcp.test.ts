@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { identity } from "./mcp/auth";
+import { identity, personalAccess } from "./mcp/auth";
 import { createServer } from "./mcp/server";
 
 const user = "11111111-1111-4111-8111-111111111111";
@@ -30,4 +31,12 @@ test("read-only clients discover read tools and reject invalid ranges", async ()
     await client.close();
     await server.close();
   }
+});
+
+test("personal credentials require a matching digest and a read grant", () => {
+  const digest = createHash("sha256").update("fkc_example").digest("hex");
+  const config = JSON.stringify({ [digest]: { user, grants: ["forkcast:read"] } });
+  assert.equal(personalAccess("fkc_example", config)?.user, user);
+  assert.equal(personalAccess("fkc_wrong", config), null);
+  assert.equal(personalAccess("fkc_example", config.replace("read", "write")), null);
 });

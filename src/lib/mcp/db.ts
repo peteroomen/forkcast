@@ -10,8 +10,9 @@ export class InputError extends Error {}
 
 export async function transaction<T>(user: string, action: (sql: Tx, home: Household) => Promise<T>) {
   if (!process.env.MCP_DATABASE_URL) throw new Error("Missing MCP_DATABASE_URL");
+  const ca = process.env.MCP_DATABASE_CA?.replace(/\\n/g, "\n");
   pool ??= postgres(process.env.MCP_DATABASE_URL, {
-    prepare: false, max: 3, idle_timeout: 20, ssl: "verify-full",
+    prepare: false, max: 3, idle_timeout: 20, ssl: { ca, rejectUnauthorized: true },
   });
   return pool.begin(async sql => {
     await sql`set local role authenticated`;
