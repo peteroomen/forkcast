@@ -144,7 +144,9 @@ export function consume(lots: StockLot[], needs: Need[]): StockChange[] {
       // Under 2% left is a rounding crumb, not dinner.
       if (share < 0.02) lot.gone = true;
       lot.amount = lot.amount === null ? null : round(lot.amount * share);
-      lot.packs = lot.packs === null ? null : round(lot.packs * share);
+      // A sliver of a pack stops being worth counting; the weight still is.
+      lot.packs = lot.packs === null ? null : round(lot.packs * share) || null;
+      if (lot.amount === 0 || (lot.amount === null && lot.packs === null)) lot.gone = true;
     }
   }
   return live.filter((l) => l.touched).map((l) => ({ id: l.id, left: l.gone ? null : { amount: l.amount, packs: l.packs } }));
