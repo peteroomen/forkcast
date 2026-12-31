@@ -12,3 +12,7 @@ Set server-only variables on the intended deployment.
 The connector receives no Supabase token. Each tool sets the authenticated role and mapped subject locally within a transaction so the same household RLS policies apply. No browser cookie is used.
 
 Check an unauthenticated POST returns 401 with a resource metadata challenge. Open the advertised metadata URL and verify the issuer. Add the resource in [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) and [ChatGPT web](https://developers.openai.com/api/docs/guides/custom-mcp-server). Sign in and ask for this week's plan and a search for mince. Compare against the UI. Test an unmapped account gets no access.
+
+## Freezer-first preview
+
+Ask for a plan using two 500 g packs of mince and an unknown amount of peas. Supply the exact plan start, dates to fill, any deliberate edits, and stock for this conversation only. Mark quick nights busy. The search keeps four partial plans per step and returns up to two alternatives. It counts distinct required purchases over both shops, excluding automatic regulars and optional ingredients. Check uncertain quantities and missing recipes before relying on the estimate. No inventory or shopping list is saved.

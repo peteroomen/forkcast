@@ -136,6 +136,7 @@ export function buildLists(input: {
   pantry: PantryEntry[];
   /** The household's ingredient dictionary. Without it, names are only tidied. */
   dictionary?: DictEntry[];
+  dictionaryIndex?: ReturnType<typeof buildIndex>;
   /** The household's aisle order (section ids); null/omitted is the default order. */
   aisleOrder?: string[] | null;
   servings: number;
@@ -146,7 +147,7 @@ export function buildLists(input: {
 }): BuiltLists {
   const { slots, meals, ingredients, pantry, servings, startDate, lengthDays, from } = input;
   const dictionary = input.dictionary ?? [];
-  const index = buildIndex(dictionary);
+  const index = input.dictionaryIndex ?? buildIndex(dictionary);
   const dictById = new Map(dictionary.map((d) => [d.id, d]));
   const mealById = new Map(meals.map((m) => [m.id, m]));
   const resolve = (name: string, quantity: number | null = null, unit: string | null = null, id?: string | null, exact = false) =>
@@ -218,7 +219,7 @@ export function buildLists(input: {
   const items: BuiltItem[] = [...acc.values()].map((a) => {
     const entries = [...a.amounts.entries()];
     const parts = entries.map(([f, v]) => formatFamily(f, v));
-    const single = entries.length === 1 ? entries[0] : null;
+    const single = entries.length === 1 && !a.unknown ? entries[0] : null;
     return {
       ingredient_id: a.ingredient_id,
       shop: a.shop,
