@@ -203,7 +203,8 @@ export function listFromStock(
     if (got.state === "check") return { have: false, have_amount: null, needs_check: true };
     const used = item.need_amount === null ? null : Math.min(item.need_amount, got.have ?? 0);
     if (used) {
-      const changes = new Map(consume(left, [{ key, amount: used, unit: item.need_unit }]).map((c) => [c.id, c.left]));
+      // Only what counted as cover: an overdue lot must not be "used" in place of a fresh one.
+      const changes = new Map(consume(left.filter((l) => !isStale(l, today)), [{ key, amount: used, unit: item.need_unit }]).map((c) => [c.id, c.left]));
       left = left.flatMap((l) => (!changes.has(l.id) ? [l] : changes.get(l.id) ? [{ ...l, ...changes.get(l.id)! }] : []));
     }
     return { have: got.state === "full", have_amount: used, needs_check: false };

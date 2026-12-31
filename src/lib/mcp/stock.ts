@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { Household } from "../types";
-import { dinnerChanges } from "../dinner-stock";
+import { dinnerChanges, savedChanges } from "../dinner-stock";
 import { localDate } from "../notifications";
 import { buildIndex, type DictEntry } from "../normalise";
 import type { ShopIngredient, ShopMeal } from "../shopping";
@@ -70,8 +70,7 @@ export async function saveStock(sql: Tx, home: Household, review: StockReview) {
 export async function takeDinner(sql: Tx, home: Household, logId: string) {
   const lots = await stock(sql, home);
   if (!lots.length) return;
-  const [log] = await sql`update meal_log set stock_used=true where id=${logId} and not stock_used and meal_id is not null
-    returning date::text, meal_id, variation_id`;
+  const [log] = await sql`select date::text, meal_id, variation_id from meal_log where id=${logId} and not stock_used and meal_id is not null`;
   if (!log) return;
   const [meal] = await sql<ShopMeal[]>`select id, name, servings, kind from meals where id=${log.meal_id}`;
   const ingredients = await sql<ShopIngredient[]>`select meal_id, variation_id, name, quantity::float, unit, section, optional, ingredient_id
@@ -80,8 +79,5 @@ export async function takeDinner(sql: Tx, home: Household, logId: string) {
     where s.household_id=${home.id} and s.date=${log.date} and s.meal_id=${log.meal_id}`;
   const changes = dinnerChanges({ date: log.date, variation_id: log.variation_id, meal, ingredients: [...ingredients],
     dictionary: [...await dictionaryOf(sql, home)], servings: home.default_servings, extraBatches: extra }, [...lots]);
-  for (const { id, left } of changes) {
-    if (left) await sql`update stock_items set amount=${left.amount}, packs=${left.packs} where id=${id}`;
-    else await sql`delete from stock_items where id=${id}`;
-  }
+  await sql`select take_dinner_from_stock(${logId}, ${JSON.stringify(savedChanges(changes, [...lots]))}::text::jsonb)`;
 }

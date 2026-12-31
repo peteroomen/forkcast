@@ -14,6 +14,23 @@ export interface Dinner {
   extraBatches: number;
 }
 
+/** A change as `take_dinner_from_stock` takes it: what's left, and what the lot held before. */
+export interface SavedChange {
+  id: string;
+  gone: boolean;
+  amount: number | null;
+  packs: number | null;
+  was_amount: number | null;
+  was_packs: number | null;
+}
+
+export function savedChanges(changes: StockChange[], lots: StockLot[]): SavedChange[] {
+  return changes.map(({ id, left }) => {
+    const was = lots.find((l) => l.id === id)!;
+    return { id, gone: left === null, amount: left?.amount ?? null, packs: left?.packs ?? null, was_amount: was.amount, was_packs: was.packs };
+  });
+}
+
 export function dinnerChanges(dinner: Dinner, lots: StockLot[]): StockChange[] {
   const { date, meal, variation_id } = dinner;
   const cook = { id: "cook", date, slot_type: "cook" as const, meal_id: meal.id, variation_id, leftovers_of_slot_id: null };
