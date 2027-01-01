@@ -6,6 +6,7 @@ import { apply, remember, reviewPlan } from "../src/lib/mcp/save";
 import { reviewFeedback } from "../src/lib/mcp/feedback";
 import { reviewStock, stock, stockInput } from "../src/lib/mcp/stock";
 import { mealInput, reviewMeal } from "../src/lib/mcp/meal";
+import { receiptInput, reviewReceipt, waitingReceipts } from "../src/lib/mcp/receipt";
 import { addDays, localDate } from "../src/lib/notifications";
 
 test("MCP round trip against a disposable migrated database", async () => {
@@ -13,7 +14,7 @@ test("MCP round trip against a disposable migrated database", async () => {
   const rollback = new Error("rollback");
   try {
     await assert.rejects(db.begin(async sql => {
-      const [user, other] = await sql`insert into auth.users (id) values (gen_random_uuid()),(gen_random_uuid()) returning id`;
+      const [user, other] = await sql`insert into auth.users (id,email) values (gen_random_uuid(),'a@example.test'),(gen_random_uuid(),'b@example.test') returning id`;
       const [house] = await sql`insert into forkcast.households (name) values ('Test') returning id`;
       const h = house.id;
       await sql`insert into forkcast.household_users (household_id,user_id) values (${h},${user.id}),(${h},${other.id})`;
@@ -21,7 +22,61 @@ test("MCP round trip against a disposable migrated database", async () => {
       const [meal] = await sql`insert into forkcast.meals (household_id,name) values (${h},'Pie') returning id`;
       await sql`insert into forkcast.meal_ingredients (household_id,meal_id,name,quantity,unit)
         values (${h},${meal.id},'Mince',600,'g')`;
+      // Tide's tables, cut down to what Forkcast reads, unless its real migrations have been applied.
+      const [{ tide }] = await sql`select to_regclass('public.receipts') is not null tide`;
+      if (!tide) {
+        await sql`create table public.receipts (id uuid primary key, status text, store text, purchased_on date,
+          total_cents int, review_reason text, created_at timestamptz default now())`;
+        await sql`create table public.receipt_items (id uuid primary key default gen_random_uuid(), receipt_id uuid, position smallint,
+          raw_text text, name text, quantity numeric, size_amount numeric, size_unit text, amount_cents int, kind text, unsure boolean)`;
+        await sql`grant select on public.receipts, public.receipt_items to authenticated`;
+      }
+      const receipt = "44444444-4444-4444-8444-444444444444";
+      if (tide) {
+        await sql`select set_config('request.jwt.claim.sub', ${user.id}, true)`;
+        const [t] = await sql`insert into public.households (name) values ('Tide') returning id`;
+        await sql`insert into public.household_members (household_id,user_id) values (${t.id},${user.id})`;
+        await sql`update public.profiles set household_id=${t.id} where id=${user.id}`;
+        await sql`insert into public.receipts (id,household_id,photo_count,status,store,purchased_on,total_cents)
+          values (${receipt},${t.id},0,'ready','Test Market',current_date,900)`;
+      } else await sql`insert into public.receipts (id,status,store,purchased_on,total_cents) values (${receipt},'ready','Test Market',current_date,900)`;
+      await sql`insert into public.receipt_items (receipt_id,position,raw_text,name,quantity,size_amount,size_unit,amount_cents,kind,unsure) values
+        (${receipt},1,'MINCE 500G','mince',1,500,'g',700,'food',false),(${receipt},2,'SOAP','soap',1,null,null,200,'household',false)`;
+      await sql`insert into forkcast.ingredients (household_id,name,section,buy_as) values (${h},'Mince','meat_seafood','weight')`;
+      const [list] = await sql`insert into forkcast.shopping_lists (household_id,kind,status) values (${h},'main','open') returning id`;
+      await sql`insert into forkcast.shopping_items (household_id,list_id,name,section,source,need_amount,need_unit,meal_ids) values
+        (${h},${list.id},'Mince','meat_seafood','meal',800,'g',${[meal.id]}),(${h},${list.id},'Soap','household','manual',null,null,'{}')`;
       await asUser(sql, user.id, async (tx, home) => {
+        assert.equal((await waitingReceipts(tx, home)).length, 1);
+        const away = await reviewReceipt(tx, home, receiptInput.parse({ receipt_id: receipt }));
+        assert.deepEqual(away.lots.map(l => [l.name, l.have]), [["Mince", "500g"]]);
+        assert.deepEqual([away.tick.map(t => t.name), away.partly.map(p => p.have_amount), away.still_needed], [["Soap"], [500], ["Mince"]]);
+        assert.deepEqual({ ...away.partly[0], id: "" }, { id: "", name: "Mince", have_amount: 500, need_amount: 800, unit: "g", remaining: 300, summary: "500g of 800g, 300g still to buy" });
+        assert.deepEqual(away.left_out.map(l => l.name), ["Soap"]);
+        await assert.rejects(reviewReceipt(tx, home, receiptInput.parse({ receipt_id: receipt, keep: [user.id] })), /aren't on this receipt/);
+        const awayId = await remember(tx, home, away);
+        const lateId = await remember(tx, home, away);
+        // A second scan has its own IDs, so only Tide's flag gives it away: before the preview, or after.
+        const flag = async (reason: string | null) => {
+          await tx`reset role`;
+          await tx`update public.receipts set review_reason=${reason} where id=${receipt}`;
+          await tx`set local role authenticated`;
+        };
+        await flag("duplicate");
+        await assert.rejects(reviewReceipt(tx, home, receiptInput.parse({ receipt_id: receipt })), /already scanned/);
+        await assert.rejects(apply(tx, home, awayId), /already scanned/);
+        assert.equal((await reviewReceipt(tx, home, receiptInput.parse({ receipt_id: receipt, skip: true }))).lots.length, 0);
+        await flag(null);
+        const putBy = await apply(tx, home, awayId);
+        assert.deepEqual(putBy, { added: 1, ticked: 1, still_needed: ["Mince"] });
+        assert.deepEqual(await apply(tx, home, awayId), putBy);
+        await assert.rejects(apply(tx, home, lateId), /already been put away/);
+        assert.deepEqual([(await stock(tx, home)).length, (await waitingReceipts(tx, home)).length], [1, 0]);
+        const [mincemeat] = await tx`select checked, have_amount::float from shopping_items where name='Mince'`;
+        assert.deepEqual(mincemeat, { checked: false, have_amount: 500 });
+        // Leave the house and list as the rest of this test expects.
+        await tx`delete from stock_items`;
+        await tx`delete from shopping_lists where id=${list.id}`;
         const [cook] = await tx`insert into members (household_id,name,is_cook) values (${h},'Cook',true) returning id`;
         const rice = mealInput.parse({ name: "Cajun Sausage Rice", cook_member_ids: [],
           ingredients: [{ text: "500 g sausages" }, { text: "1 lemon", optional: true }] });

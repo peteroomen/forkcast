@@ -14,6 +14,9 @@ apps share one Supabase project and the same logins, so Forkcast reads `public.r
    receipts stack deployed, and `TIDE_URL` set here.
 3. **Planning from stock:** list building, suggestions, "We had this", and the connector.
 
+4. **Receipts in chat:** the connector puts a receipt saved in Tide away. Tide's connector saves it (its
+   ADR 013).
+
 ## Rules
 
 - Stock is roughly right at best. Anything unmeasured or past its check date is a question, never
