@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { feedbackInput, reviewFeedback } from "./feedback";
 import { mealInput, reviewMeal } from "./meal";
+import { readStock, reviewStock, stock, stockInput } from "./stock";
 import { apply, remember, reviewPlan } from "./save";
 import { planInput } from "./preview";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -61,8 +62,15 @@ export function createServer(user: string, grants: string[]) {
         [m, ...m.variations, ...m.ingredients].some(x => x.name.toLowerCase().includes(query.toLowerCase())));
     return { total: results.length, meals: results.slice(offset, offset + 10) };
   })));
+  server.registerTool("get_stock", {
+    description: "Read what's in the house. may_be_gone marks things past their check date: ask before relying on them.",
+    inputSchema: {}, annotations,
+  }, () => respond(() => transaction(user, async (sql, home) => {
+    const today = localDate(new Date(), home.timezone);
+    return { today, stock: readStock([...await stock(sql, home)], today) };
+  })));
   server.registerTool("preview_plan", {
-    description: "Preview edits or fill open dates using food on hand. Omit unknown amounts. Clarify unmatched stock names before buying. Compare whole-plan purchases, checks and missing recipes. Never assume unfilled nights are covered. Does not save.",
+    description: "Preview edits or fill open dates using food on hand. Saved stock is used unless you give stock. Omit unknown amounts. Clarify unmatched stock names before buying. Compare whole-plan purchases, checks and missing recipes. Never assume unfilled nights are covered. Does not save.",
     inputSchema: planInput.shape, annotations,
   }, input => respond(() => transaction(user, (sql, home) => reviewPlan(sql, home, input, writable))));
   if (writable) {
@@ -80,14 +88,22 @@ export function createServer(user: string, grants: string[]) {
       const proposal = await reviewMeal(sql, home, input);
       return { ...proposal, preview_id: await remember(sql, home, proposal) };
     })));
+    server.registerTool("preview_stock", {
+      description: "Review things to add to or remove from what's in the house. To correct an amount, remove the lot and add it again.",
+      inputSchema: stockInput.shape, annotations,
+    }, input => respond(() => transaction(user, async (sql, home) => {
+      const proposal = await reviewStock(sql, home, input);
+      return { ...proposal, preview_id: await remember(sql, home, proposal) };
+    })));
     server.registerTool("apply_preview", {
-      description: "Save one plan, meal or feedback preview. Show the exact changes and ask for explicit confirmation first. Use only the confirmed preview ID within 15 minutes. Retrying the same ID is safe.",
+      description: "Save one plan, meal, stock or feedback preview. Show the exact changes and ask for explicit confirmation first. Use only the confirmed preview ID within 15 minutes. Retrying the same ID is safe.",
       inputSchema: { preview_id: z.string().uuid(), confirmed: z.literal(true) },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     }, ({ preview_id }) => respond(async () => {
       const result = await transaction(user, (sql, home) => apply(sql, home, preview_id));
       revalidatePath("/plan");
       revalidatePath("/library", "layout");
+      revalidatePath("/list", "layout");
       return { ...result, url: process.env.MCP_ORIGIN + (result.meal_id ? "/library/" + result.meal_id : "/plan") };
     }));
   }

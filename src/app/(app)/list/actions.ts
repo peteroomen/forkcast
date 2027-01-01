@@ -10,6 +10,8 @@ import { getDictionary } from "@/lib/dictionary";
 import { buildIndex, matchExact, matchIngredient } from "@/lib/normalise";
 import { DEFAULT_SHOP, SHOP_IDS } from "@/lib/shops";
 import { tidyName } from "@/lib/shopping";
+import { listFromStock } from "@/lib/stock";
+import { getStock } from "@/lib/stock-data";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -47,6 +49,11 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
     from: plan.start_date > today ? plan.start_date : today,
   });
 
+  // What's in the house, soonest shop first.
+  const ordered = [...built.items].sort((a, b) => Number(a.list === "top_up") - Number(b.list === "top_up"));
+  const answers = listFromStock(ordered, await getStock(supabase, hid), today);
+  const inHouse = new Map(ordered.map((item, i) => [item, answers[i]]));
+
   for (const kind of ["main", "top_up"] as const) {
     const wanted = built.items.filter((i) => i.list === kind);
     const { data: existing } = await supabase.from("shopping_lists").select("id").eq("plan_id", planId).eq("kind", kind).maybeSingle();
@@ -67,12 +74,12 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
     }
 
     // Keep manual items and anything already dealt with; replace the rest.
-    const { data: current } = await supabase.from("shopping_items").select("id, name, source, checked, have, needs_check, have_amount, have_some, ingredient_id").eq("list_id", listId);
+    const { data: current } = await supabase.from("shopping_items").select("id, name, source, checked, have, needs_check, have_amount, have_some, ingredient_id, from_stock").eq("list_id", listId);
     // "We have some" answers survive a rebuild.
     const partial = new Map(
-      (current ?? []).filter((i) => i.have_some || i.have_amount !== null).map((i) => [i.ingredient_id ?? normName(i.name), i]),
+      (current ?? []).filter((i) => !i.from_stock && (i.have_some || i.have_amount !== null)).map((i) => [i.ingredient_id ?? normName(i.name), i]),
     );
-    const settled = (current ?? []).filter((i) => i.source === "manual" || i.checked || i.have);
+    const settled = (current ?? []).filter((i) => i.source === "manual" || i.checked || (i.have && !i.from_stock));
     const settledNames = new Set(settled.map((i) => normName(i.name)));
     const stale = (current ?? []).filter((i) => !settled.includes(i)).map((i) => i.id);
     if (stale.length) await supabase.from("shopping_items").delete().in("id", stale);
@@ -85,7 +92,9 @@ export async function buildShopping(planId: string): Promise<Result & { missing?
         ingredient_id: i.ingredient_id, need_amount: i.need_amount, need_unit: i.need_unit, shop: i.shop,
         ...(() => {
           const prev = partial.get(i.ingredient_id ?? normName(i.name));
-          return prev ? { needs_check: false, have_some: prev.have_some, have_amount: prev.have_amount } : {};
+          if (prev) return { needs_check: false, have_some: prev.have_some, have_amount: prev.have_amount, have: false, from_stock: false };
+          const stocked = inHouse.get(i);
+          return { have_some: false, have_amount: null, have: false, from_stock: Boolean(stocked), ...stocked };
         })(),
       }));
     if (rows.length) {
@@ -107,7 +116,7 @@ export async function setChecked(id: string, checked: boolean): Promise<Result> 
 /** Answer a "got this?" pantry check. */
 export async function answerCheck(id: string, have: boolean): Promise<Result> {
   const { supabase } = await requireHousehold();
-  const { error } = await supabase.from("shopping_items").update({ needs_check: false, have }).eq("id", id);
+  const { error } = await supabase.from("shopping_items").update({ needs_check: false, have, from_stock: false }).eq("id", id);
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
@@ -122,7 +131,7 @@ export async function haveSome(id: string, amount: number | null): Promise<Resul
   const covered = amount !== null && item.need_amount !== null && amount >= Number(item.need_amount);
   const { error } = await supabase
     .from("shopping_items")
-    .update({ needs_check: false, have_amount: amount, have_some: amount === null, have: covered })
+    .update({ needs_check: false, have_amount: amount, have_some: amount === null, have: covered, from_stock: false })
     .eq("id", id);
   revalidatePath("/list");
   return error ? { ok: false, error: error.message } : { ok: true };

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Household } from "../types";
 import { localDate } from "../notifications";
 import { InputError, members, type Tx } from "./db";
+import { takeDinner } from "./stock";
 
 const id = z.string().uuid();
 export const feedbackInput = z.object({
@@ -66,5 +67,6 @@ export async function saveFeedback(sql: Tx, home: Household, review: FeedbackRev
       values (${home.id}, ${log.id}, ${member_id}, ${rating})
       on conflict (log_id,member_id) do update set rating=excluded.rating`;
   }
+  await takeDinner(sql, home, log.id);
   return { log_id: log.id, date: input.date, meal_id: input.meal_id };
 }

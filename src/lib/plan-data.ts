@@ -4,6 +4,9 @@ import { addDays, localDate } from "./notifications";
 import type { PlannerMeal, SlotType } from "./planner";
 import type { MealKind } from "./types";
 import type { PlanSuggestion } from "./recipe-ideas";
+import { normName } from "./normalise";
+import { mealStockShares } from "./stock";
+import { getStock } from "./stock-data";
 
 export interface PlanSlot {
   id: string;
@@ -49,6 +52,8 @@ export interface PlanPageData {
   variationLast: Record<string, string>;
   /** Dates (in shown plans) that already have a meal logged. */
   logged: Record<string, { meal_id: string | null }>;
+  /** Meal id to how much of it is already in the house, 0 to 1. */
+  stockShares: Record<string, number>;
 }
 
 /** The plan covering today plus any upcoming one, with everything the editor needs. */
@@ -57,7 +62,7 @@ export async function getPlanPage(): Promise<PlanPageData> {
   const today = localDate(new Date(), household.timezone);
   const hid = household.id;
 
-  const [plansRes, mealsRes, cooksRes, varsRes, statsRes, logRes, ingMealsRes] = await Promise.all([
+  const [plansRes, mealsRes, cooksRes, varsRes, statsRes, logRes, ingMealsRes, stock, alwaysRes] = await Promise.all([
     supabase.from("plans").select("*, plan_slots(*), plan_suggestions(*)").eq("household_id", hid).gte("start_date", addDays(today, -13)).order("start_date"),
     supabase
       .from("meals")
@@ -69,8 +74,9 @@ export async function getPlanPage(): Promise<PlanPageData> {
     supabase.from("meal_variations").select("id, meal_id, name, sort_order").eq("household_id", hid).eq("archived", false).order("sort_order"),
     supabase.from("meal_stats").select("meal_id, days_since, avg_rating, latest_make_again").eq("household_id", hid),
     supabase.from("meal_log").select("date, meal_id, variation_id").eq("household_id", hid).gte("date", addDays(today, -365)),
-    // Which meals have ingredients: one row per ingredient, but only the id.
-    supabase.from("meal_ingredients").select("meal_id").eq("household_id", hid),
+    supabase.from("meal_ingredients").select("meal_id, variation_id, name, section, optional, ingredient_id").eq("household_id", hid),
+    getStock(supabase, hid),
+    supabase.from("pantry_items").select("name").eq("household_id", hid).eq("tier", "always"),
   ]);
   const withIngredients = new Set((ingMealsRes.data ?? []).map((i) => i.meal_id));
 
@@ -107,5 +113,10 @@ export async function getPlanPage(): Promise<PlanPageData> {
   const nextStart = last ? addDays(last.start_date, last.length_days) : today;
   const primaryCookId = members.find((m) => m.is_cook)?.id ?? null;
 
-  return { today, primaryCookId, plans, nextStart, meals, variationLast, logged };
+  // "Always have" things are stored by name, ingredients by dictionary entry: cover both.
+  const always = new Set((alwaysRes.data ?? []).map((p) => normName(p.name)));
+  for (const i of ingMealsRes.data ?? []) if (i.ingredient_id && always.has(normName(i.name))) always.add(i.ingredient_id);
+  const stockShares = mealStockShares(ingMealsRes.data ?? [], stock, always, today);
+
+  return { today, primaryCookId, plans, nextStart, meals, variationLast, logged, stockShares };
 }

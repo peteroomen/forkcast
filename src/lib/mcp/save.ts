@@ -6,6 +6,7 @@ import { InputError, slots, type Tx } from "./db";
 import { preview, type PlanInput } from "./preview";
 import { saveFeedback, type FeedbackReview } from "./feedback";
 import { saveNewMeal, type MealReview } from "./meal";
+import { saveStock, type StockReview } from "./stock";
 
 type PlanReview = {
   kind: "plan";
@@ -16,7 +17,7 @@ type PlanReview = {
   after: PlanSlot[];
 };
 
-type Review = PlanReview | FeedbackReview | MealReview;
+type Review = PlanReview | FeedbackReview | MealReview | StockReview;
 
 export async function remember(sql: Tx, home: Household, proposal: Review) {
   await sql`delete from forkcast_private.previews where expires_at <= now()`;
@@ -80,6 +81,7 @@ export async function apply(sql: Tx, home: Household, id: string) {
   const review: Review = row.proposal;
   const result = review.kind === "plan" ? await savePlan(sql, home, review)
     : review.kind === "meal" ? await saveNewMeal(sql, home, review)
+    : review.kind === "stock" ? await saveStock(sql, home, review)
     : await saveFeedback(sql, home, review);
   await sql`update forkcast_private.previews set result=${JSON.stringify(result)}::text::jsonb where id=${id}`;
   return result;

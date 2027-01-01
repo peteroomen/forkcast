@@ -20,6 +20,8 @@ export interface ShopItem {
   need_unit: string | null;
   have_amount: number | null;
   have_some: boolean;
+  /** `have` or `have_amount` came from stock, not a person. */
+  from_stock: boolean;
   shop: string;
 }
 

@@ -6,13 +6,14 @@ import type { DictEntry } from "../normalise";
 import type { PantryEntry } from "../shopping";
 import { InputError, library, members, slots, type Tx } from "./db";
 import { stockItem, suggest } from "./freezer";
+import { asPlanStock, stock as savedStock } from "./stock";
 
 const date = z.string().date();
 const id = z.string().uuid();
 export const planInput = z.object({
   start: date.describe("Exact plan start. A free range previews a new draft."),
   length: z.union([z.literal(7),z.literal(14)]).optional(),
-  stock: z.array(stockItem).max(100).default([]),
+  stock: z.array(stockItem).max(100).optional().describe("Leave out to use the saved stock (get_stock). Give a list to use that instead; [] plans as if the house were empty."),
   target: z.number().int().nonnegative().optional(),
   fill: z.array(date).max(14).default([]).describe("Only empty cook dates to suggest dinners for"),
   edits: z.array(z.object({
@@ -26,8 +27,9 @@ export const planInput = z.object({
 export type PlanInput = z.infer<typeof planInput>;
 
 export async function preview(sql: Tx, home: Household, input: PlanInput) {
-  const { start, fill, stock, edits } = input;
+  const { start, fill, edits } = input;
   const today = localDate(new Date(), home.timezone);
+  const stock = input.stock ?? asPlanStock(await savedStock(sql, home), today);
   const [plan] = await sql`select id, length_days, status from plans where household_id=${home.id} and start_date=${start}`;
   const length = plan?.length_days ?? input.length ?? home.cycle_length_days;
   const dates = planDates(start, length);
@@ -75,9 +77,12 @@ export async function preview(sql: Tx, home: Household, input: PlanInput) {
   const memberNames = Object.fromEntries(people.map(m => [m.id,m.name]));
   const result = suggest({ meals, ingredients, dictionary, pantry, servings: home.default_servings,
     startDate: start, lengthDays: length, from: today }, { today, primaryCookId, memberNames }, working, fill, stock);
-  return { start, length, plan_id: plan?.id ?? null, before: [...before], baseline: result.baseline,
+  // Unused saved stock isn't a naming problem, so there's nothing to clarify.
+  const tidy = <T extends { unmatched: unknown[] }>(shopping: T) => input.stock ? shopping : { ...shopping, unmatched: [] };
+  return { start, length, plan_id: plan?.id ?? null, stock_used: input.stock ? "given" as const : "saved" as const,
+    before: [...before], baseline: tidy(result.baseline),
     options: result.options.map(({ slots, shopping }) => ({
-      slots, shopping, extraPurchases: shopping.purchases - result.baseline.purchases,
+      slots, shopping: tidy(shopping), extraPurchases: shopping.purchases - result.baseline.purchases,
       unfilled: fill.filter(d => !slots.find(s => s.date === d)?.meal_id),
       withinTarget: input.target === undefined || fill.some(d => !slots.find(s => s.date === d)?.meal_id) || shopping.check.length || shopping.missing.length ? null : shopping.purchases <= input.target,
       dinners: slots.map(s => {

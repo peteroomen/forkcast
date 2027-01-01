@@ -41,7 +41,7 @@ export function PlanEditor({ plan, data, members }: { plan: Plan; data: PlanPage
   }, [acceptedMeal, mealById]);
   const cooks = members.filter((m) => m.is_cook);
   const memberNames = Object.fromEntries(members.map((m) => [m.id, m.name]));
-  const ctx = { today: data.today, primaryCookId: data.primaryCookId, memberNames, seed };
+  const ctx = { today: data.today, primaryCookId: data.primaryCookId, memberNames, stockShares: data.stockShares, seed };
   const days: PlannerDay[] = slots.map((s) => ({
     date: s.date, slot_type: s.slot_type, cook_member_id: s.cook_member_id, is_busy_night: s.is_busy_night, meal_id: s.meal_id,
   }));

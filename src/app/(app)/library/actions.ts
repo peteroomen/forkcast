@@ -7,6 +7,7 @@ import { requireHousehold } from "@/lib/data";
 import { ingredientRows } from "@/lib/ingredient-rows";
 import { guessSection } from "@/lib/sections";
 import { getDictionary } from "@/lib/dictionary";
+import { takeDinnerFromStock } from "@/lib/log-stock";
 import { buildIndex } from "@/lib/normalise";
 import { importRecipeFromUrl, type ImportedRecipe } from "@/lib/recipe-import";
 
@@ -311,6 +312,8 @@ export async function logMeal(input: z.input<typeof LogInput>): Promise<{ ok: bo
       .insert(ratings.map((r) => ({ ...r, household_id: household.id, log_id: data.id })));
     if (fErr) return { ok: false, error: fErr.message };
   }
+  await takeDinnerFromStock(supabase, household, data.id);
+  revalidatePath("/list/stock");
   revalidatePath("/library");
   revalidatePath(`/library/${entry.meal_id}`);
   revalidatePath("/plan");
