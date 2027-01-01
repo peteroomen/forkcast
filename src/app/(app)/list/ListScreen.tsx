@@ -4,7 +4,7 @@ import { useBackToClose } from "@/lib/use-back-to-close";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { AlertTriangle, ArrowUpDown, Check, ChevronDown, Loader2, MoreVertical, Package, Plus, RefreshCw, ShoppingBasket } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, Check, ChevronDown, Loader2, MoreVertical, Package, Plus, RefreshCw, Refrigerator, ShoppingBasket } from "lucide-react";
 import type { ListPageData, ShopItem, ShopList } from "@/lib/list-data";
 import { SECTIONS, sectionOrder, sectionRank } from "@/lib/sections";
 import { addDays, dayLabel } from "@/lib/notifications";
@@ -166,11 +166,16 @@ export function ListScreen({ data }: { data: ListPageData }) {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <div className="flex items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
         <h1 className="font-display text-3xl font-semibold tracking-tight">Shopping</h1>
-        <button onClick={() => setPantryOpen(true)} className="btn-ghost px-3 py-1.5 text-[14px]">
-          <Package className="size-4" /> Pantry
-        </button>
+        <div className="flex gap-2">
+          <Link href="/list/stock" className="btn-ghost px-3 py-1.5 text-[14px]">
+            <Refrigerator className="size-4" /> In the house
+          </Link>
+          <button onClick={() => setPantryOpen(true)} className="btn-ghost px-3 py-1.5 text-[14px]">
+            <Package className="size-4" /> Pantry
+          </button>
+        </div>
       </div>
 
       {planOptions.length > 1 && (
