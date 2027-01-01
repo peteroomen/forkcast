@@ -88,9 +88,10 @@ export function lotFromText(text: string, index: Index, today: string): NewLot |
 export function retypedLot(was: NewLot, text: string, index: Index): NewLot | null {
   const lot = lotFromText(text, index, was.added_on);
   if (!lot) return null;
-  // Half the weight is half the tins.
-  const packs = lot.packs ?? (was.packs && was.amount && lot.amount && was.unit === lot.unit ? (was.packs * lot.amount) / was.amount : null);
-  return { ...lot, packs, check_on: stockKey(was) === stockKey(lot) ? was.check_on : lot.check_on };
+  const same = stockKey(was) === stockKey(lot);
+  // Half the weight is half the tins. Two tins of tomatoes say nothing about rice.
+  const packs = lot.packs ?? (same && was.packs && was.amount && lot.amount && was.unit === lot.unit ? (was.packs * lot.amount) / was.amount : null);
+  return { ...lot, packs, check_on: same ? was.check_on : lot.check_on };
 }
 
 /** How much of [unit] a lot holds, or null when they can't be compared ("753g onions" for "2 onions"). */

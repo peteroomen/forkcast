@@ -97,6 +97,10 @@ test("correcting an amount doesn't make old food fresh", () => {
   const milk = retypedLot(onions, "2 l milk", index)!;
   assert.deepEqual([milk.check_on, milk.added_on], ["2030-01-08", "2030-01-01"], "a different thing, as old as it was");
   assert.equal(retypedLot(lot({ amount: 800, packs: 2 }), "400 g beef mince", index)!.packs, 1);
+  const tins = lot({ ingredient_id: "tom", name: "Tinned tomatoes", amount: 800, packs: 2 });
+  const rice = retypedLot(tins, "800 g rice", index)!;
+  assert.deepEqual([rice.amount, rice.packs], [800, null], "the tomatoes' tins don't become bags of rice");
+  assert.equal(coverage([rice], 2, "bag", today).state, "check");
 });
 
 test("labels read naturally", () => {
