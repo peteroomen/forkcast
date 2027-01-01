@@ -19,7 +19,7 @@ import { AisleOrderSheet } from "@/components/AisleOrderSheet";
 
 const SECTION_LABEL = Object.fromEntries(SECTIONS.map((s) => [s.id, s.label]));
 
-export function ListScreen({ data }: { data: ListPageData }) {
+export function ListScreen({ data, receipts }: { data: ListPageData; receipts?: React.ReactNode }) {
   const router = useRouter();
   const [lists, setLists] = useState(data.lists);
   useEffect(() => setLists(data.lists), [data.lists]);
@@ -177,6 +177,8 @@ export function ListScreen({ data }: { data: ListPageData }) {
           </button>
         </div>
       </div>
+
+      {receipts}
 
       {planOptions.length > 1 && (
         <div className="mt-4 flex rounded-xl border border-line bg-surface p-1 text-[14px]">
